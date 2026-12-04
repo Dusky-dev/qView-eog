@@ -96,6 +96,11 @@ void SettingsManager::migrateFromUpstreamDefaults()
         && settings.value("resetzoom").toStringList()
                 == QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()))
         settings.remove("resetzoom");
+    // The earlier build of this fork saved Actual Size as 1 alone; it now also has Ctrl+0.
+    if (settings.contains("actualsize")
+        && settings.value("actualsize").toStringList()
+                == QStringList(QKeySequence(Qt::Key_1).toString()))
+        settings.remove("actualsize");
     settings.endGroup();
 
     settings.setValue("eogmigration", 2);

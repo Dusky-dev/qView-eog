@@ -527,12 +527,14 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
         settings.setValue("eogmigration", 1);
         settings.setValue("shortcuts/mirror", QStringList{ "F" });
         settings.setValue("shortcuts/resetzoom", QStringList{ "R" }); // a user's own choice
+        settings.setValue("shortcuts/actualsize", QStringList{ "1" }); // the earlier default
     }
     SettingsManager::migrateFromUpstreamDefaults();
     {
         QSettings settings;
         QVERIFY(!settings.contains("shortcuts/mirror"));
         QCOMPARE(settings.value("shortcuts/resetzoom").toStringList(), QStringList{ "R" });
+        QVERIFY(!settings.contains("shortcuts/actualsize"));
         QCOMPARE(settings.value("options/scalefactor").toInt(), 25);
         QCOMPARE(settings.value("eogmigration").toInt(), 2);
     }
