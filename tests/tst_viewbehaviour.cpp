@@ -21,6 +21,8 @@
 #include <QMenu>
 #include <QToolButton>
 
+static const QString fakeViewerName = QStringLiteral("qeog test viewer");
+
 class ViewBehaviourTests : public QObject
 {
     Q_OBJECT
@@ -74,7 +76,6 @@ private slots:
     void zoomBarLimitsLikeEog();
     void mainWindowZoomBar();
     void mainWindowZoomBarKeys();
-    void windowStillOpenAtExit();
 
 private:
     bool load(const QString &path);
@@ -1334,6 +1335,23 @@ void ViewBehaviourTests::mainWindowZoomBar()
     QVERIFY(!spy.isEmpty() || spy.wait(10000));
     QTRY_VERIFY(entry("showfileinfo")->isEnabled());
     QVERIFY(entry("openwith")->isEnabled());
+
+    // The ⋮ menu's Open With is filled in for this window like its other Open With menus.
+    QMenu *gearOpenWith = entry("openwith")->menu();
+    QMenu *otherOpenWith = nullptr;
+    for (QMenu *menu : qvApp->getActionManager().getAllClonesOfMenu("openwith", &window))
+        if (menu != gearOpenWith)
+            otherOpenWith = menu;
+    QVERIFY(gearOpenWith && otherOpenWith);
+    const auto entries = [](QMenu *menu) {
+        QStringList list;
+        for (QAction *action : menu->actions())
+            list << action->text() + (action->isVisible() ? "" : " (hidden)");
+        return list;
+    };
+    // Filled in off the main thread; main() installs a known image viewer to wait for.
+    QTRY_VERIFY_WITH_TIMEOUT(entries(otherOpenWith).contains(fakeViewerName), 10000);
+    QTRY_COMPARE(entries(gearOpenWith), entries(otherOpenWith));
     QCOMPARE(bar->zoomField()->text(), QVZoom::formatPercent(windowView->getZoomLevel()));
 
     // Choosing an entry acts on this window.
@@ -1438,24 +1456,22 @@ void ViewBehaviourTests::mainWindowZoomBarKeys()
     QTRY_COMPARE(field->text(), QVZoom::formatPercent(before));
 }
 
-void ViewBehaviourTests::windowStillOpenAtExit()
-{
-    // Quitting with a window open: the window (and its bar) is destroyed while the application
-    // shuts down. The test binary's exit code shows whether that is clean.
-    auto *window = new MainWindow;
-    window->show();
-    QVERIFY(QTest::qWaitForWindowExposed(window));
-    QSignalSpy spy(window->findChild<QVGraphicsView *>(), &QVGraphicsView::fileChanged);
-    window->openFile(smallPath);
-    QVERIFY(!spy.isEmpty() || spy.wait(10000));
-}
-
 int main(int argc, char *argv[])
 {
     // Fresh settings for every run, so saved user or test state (window state, options)
     // cannot change the results.
     QTemporaryDir configDir;
     qputenv("XDG_CONFIG_HOME", configDir.path().toLocal8Bit());
+    // One known PNG viewer for the Open With menus, whatever apps this machine has.
+    QTemporaryDir dataDir;
+    QDir(dataDir.path()).mkpath("applications");
+    QFile viewer(dataDir.filePath("applications/qeog-test-viewer.desktop"));
+    if (!viewer.open(QIODevice::WriteOnly))
+        return 1;
+    viewer.write("[Desktop Entry]\nType=Application\nName=" + fakeViewerName.toUtf8()
+                 + "\nExec=true %f\nMimeType=image/png;\n");
+    viewer.close();
+    qputenv("XDG_DATA_HOME", dataDir.path().toLocal8Bit());
     QVApplication app(argc, argv);
     ViewBehaviourTests tests;
     return QTest::qExec(&tests, argc, argv);

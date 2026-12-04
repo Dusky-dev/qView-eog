@@ -178,8 +178,9 @@ No row is slower beyond run-to-run noise.
   2000% and at the smallest zoom; nothing enabled with no image. `I` reaches the window with
   the bar's menu copies present; after a value is typed, `F` reaches the window and Escape
   in the field only restores the value (xcb and offscreen). Right-click on the bar offers
-  no menu; fullscreen hides it; closing one of two windows leaves the other's ⋮ menu working;
-  quitting with a window open exits cleanly. Real binary under Xvfb at 2560x1440: a 725 x 656
+  no menu; fullscreen hides it; closing one of two windows leaves the other's ⋮ menu working.
+  The real binary (Qt 6 and Qt 5, Xvfb with openbox) quits with exit code 0 on `Ctrl+Q` and
+  on closing the window, and the bar is destroyed once. Real binary under Xvfb at 2560x1440: a 725 x 656
   image opens at 777 x 741 (the window without the bar is 777 x 710; the bar is 31 px).
 - Under headless Weston the suite needs `QT_IM_MODULE=compose` (without it Qt's Wayland text
   input crashes when a test types into the field); `mainWindowZoomBarKeys` fails there the
