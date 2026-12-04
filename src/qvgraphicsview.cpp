@@ -514,7 +514,8 @@ void QVGraphicsView::startDragOut()
     drag->setMimeData(mimeData);
     if (!icon.isNull()) {
         drag->setPixmap(icon);
-        drag->setHotSpot(QPoint(qRound(icon.width() / ratio / 2), qRound(icon.height() / ratio / 2)));
+        drag->setHotSpot(
+                QPoint(qRound(icon.width() / ratio / 2), qRound(icon.height() / ratio / 2)));
     }
     // Copy or link only: a move would let the drop target take the file from under the viewer.
     drag->exec(Qt::CopyAction | Qt::LinkAction, Qt::CopyAction);
@@ -820,8 +821,8 @@ void QVGraphicsView::fitInViewMarginless(const QRectF &rect)
     }
 
     // Like eog: shrink to fit but don't enlarge small images in a window; fullscreen enlarges.
-    const bool upscale =
-            qvGetSettingBool(PastActualSizeEnabled) || window()->windowState().testFlag(Qt::WindowFullScreen);
+    const bool upscale = qvGetSettingBool(PastActualSizeEnabled)
+            || window()->windowState().testFlag(Qt::WindowFullScreen);
     const qreal fit =
             QVZoom::fitZoom(fitSize, visibleViewportRect().size(), QVZoom::fitMargin, upscale);
 

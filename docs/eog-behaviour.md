@@ -26,3 +26,68 @@ peak_rss                              1144.62 MiB  (n=5)
 - `zoom_step_repaint`: one zoom step plus a forced repaint, 20 in and 20 out.
 - `zoom_settle`: one step until the delayed smooth rescale (50 ms timer) is painted.
 - `peak_rss`: whole run, including a 12000x9000 PNG.
+
+## After the changes
+
+Same machine, same bench. With the new defaults (5% step, so the 20 zoom steps cover a
+much smaller range than the baseline's 25% steps):
+
+```
+first_load_4000x3000_jpg                96.03 ms  (n=5)
+next_paced_median                       37.16 ms  (n=5)
+previous_rapid_median                   93.16 ms  (n=5)
+zoom_step_repaint_median                 1.28 ms  (n=5)
+zoom_step_repaint_max                    1.68 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.18 ms  (n=5)
+load_12000x9000_png                   1215.18 ms  (n=5)
+large_zoom_step_repaint_median           1.36 ms  (n=5)
+peak_rss                              1142.58 MiB  (n=5)
+```
+
+With `scalefactor=25` and `pastactualsizeenabled=true`, so the zoom rows are like for like:
+
+```
+first_load_4000x3000_jpg                99.94 ms  (n=5)
+next_paced_median                       38.88 ms  (n=5)
+previous_rapid_median                   96.72 ms  (n=5)
+zoom_step_repaint_median                 1.31 ms  (n=5)
+zoom_step_repaint_max                    1.80 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.71 ms  (n=5)
+load_12000x9000_png                   1164.98 ms  (n=5)
+large_zoom_step_repaint_median           1.37 ms  (n=5)
+peak_rss                              1143.10 MiB  (n=5)
+```
+
+Every number is within run-to-run noise of the baseline (single runs of
+`first_load` vary between about 82 and 101 ms).
+
+## What changed
+
+| Behaviour | Now | Where |
+|---|---|---|
+| Zoom units | 1.0 = one image pixel per logical screen pixel | `QVGraphicsView::getZoomLevel` |
+| Limits | 2% to 2000%, clamped; never below 1 px a side | `QVZoom::clampedTarget` |
+| Step | 5% per notch or key, at least one percentage point | `QVZoom::steppedZoom`, `scalefactor` default 5 |
+| Anchor | point under the cursor stays put; smaller-than-view axes are centred; no gaps at edges | `QVGraphicsView::placeImage` |
+| Fit | 95% of the window on the limiting side; no upscaling in a window; fullscreen upscales | `QVZoom::fitZoom`, `QVZoom::fitMargin` |
+| Resize | fitted stays fitted; zoomed keeps its zoom | `resizeEvent` |
+| Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy or link) | `mousePressEvent`, `startDragOut` |
+| Keys | `=`/`+`/`-` step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels | `shortcutmanager.cpp` |
+| Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
+
+## Not verified here (needs a real desktop)
+
+- Dropping the dragged file into another program, and the drag icon's look.
+- How zooming and panning feel on a real screen, and a side-by-side with eog.
+- macOS (titlebar overlay offsets) and Windows; high-DPI scaling other than 1.
+- Pinch and native zoom gestures (they go through the same clamped `zoom()`).
+
+## Open questions
+
+- 100% now means actual pixels, as in eog. The original request described 100% as the
+  whole image; the fitted view now shows its real percentage instead.
+- eog's one-point minimum step makes steps larger below about 20%.
+- The 95% margin is a suggestion, not a measured eog value.
+- Drag-out offers copy and link; eog also offers move.
+- `F` (qView: mirror) and `Ctrl+0` (qView: fit) differ from eog (toggle fit, 100%).
+- Middle button: eog pans, qView resets zoom.

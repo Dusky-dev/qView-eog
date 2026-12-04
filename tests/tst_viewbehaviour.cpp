@@ -109,7 +109,8 @@ void ViewBehaviourTests::largeImageFitsWithBorder()
     // A small gap on the limiting side (left and right), centred.
     const QRectF rect = imageRectInViewport();
     const qreal gap = view->viewport()->width() * 0.025;
-    QVERIFY2(qAbs(rect.left() - gap) <= 1.0 && qAbs(view->viewport()->width() - rect.right() - gap) <= 1.0,
+    QVERIFY2(qAbs(rect.left() - gap) <= 1.0
+                     && qAbs(view->viewport()->width() - rect.right() - gap) <= 1.0,
              qPrintable(QString("left %1 right %2").arg(rect.left()).arg(rect.right())));
     // Zooming in can fill the window edge to edge (two 5% steps pass 100% of the width).
     view->zoomIn();
@@ -228,8 +229,9 @@ void ViewBehaviourTests::leftDragPansZoomedImage()
     const int before = view->horizontalScrollBar()->value();
     QWidget *viewport = view->viewport();
     QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
-    QMouseEvent move(QEvent::MouseMove, QPointF(400, 400), QPointF(viewport->mapToGlobal(QPoint(400, 400))),
-                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent move(QEvent::MouseMove, QPointF(400, 400),
+                     QPointF(viewport->mapToGlobal(QPoint(400, 400))), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
     QApplication::sendEvent(viewport, &move);
     QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(400, 400));
     QCOMPARE(view->horizontalScrollBar()->value(), before + 100);

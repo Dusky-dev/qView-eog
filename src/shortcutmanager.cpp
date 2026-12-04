@@ -114,11 +114,11 @@ void ShortcutManager::initializeShortcutsList()
                            QStringList(QKeySequence(Qt::Key_R).toString()),
                            {} });
     // Like eog: = / + / - zoom in small steps, Ctrl + / Ctrl - jump between preferred levels.
-    shortcutsList.append({ tr("Zoom In"),
-                           "zoomin",
-                           { QKeySequence(Qt::Key_Equal).toString(),
-                             QKeySequence(Qt::Key_Plus).toString() },
-                           {} });
+    shortcutsList.append(
+            { tr("Zoom In"),
+              "zoomin",
+              { QKeySequence(Qt::Key_Equal).toString(), QKeySequence(Qt::Key_Plus).toString() },
+              {} });
     shortcutsList.append(
             { tr("Zoom Out"), "zoomout", { QKeySequence(Qt::Key_Minus).toString() }, {} });
     shortcutsList.append({ tr("Zoom In to Next Level"),

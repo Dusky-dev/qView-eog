@@ -46,7 +46,8 @@ void writeTestImage(const QString &path, const QSize &size, int seed, const char
     QPainter painter(&image);
     for (int i = 0; i < 40; i++) {
         painter.setPen(QPen(QColor::fromHsv((seed * 37 + i * 9) % 360, 220, 120), 9));
-        painter.drawLine(0, i * size.height() / 40, size.width(), size.height() - i * size.height() / 40);
+        painter.drawLine(0, i * size.height() / 40, size.width(),
+                         size.height() - i * size.height() / 40);
     }
     painter.end();
     QVERIFY(image.save(path, format, 90));
