@@ -33,6 +33,7 @@
 #include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QTemporaryFile>
+#include "onebarspike.h"
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow)
 {
@@ -60,6 +61,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(zoomBarWidget, &QVZoomBar::fullscreenRequested, this, &MainWindow::toggleFullScreen);
     connect(zoomBarWidget, &QVZoomBar::menuActionTriggered, this,
             [this](QAction *action) { ActionManager::actionTriggered(action, this); });
+    if (OneBarSpike::enabled()) // THROWAWAY SPIKE, to be reverted
+        OneBarSpike::install(this, zoomBarWidget);
 
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
