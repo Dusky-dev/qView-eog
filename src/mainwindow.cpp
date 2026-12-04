@@ -4,6 +4,7 @@
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
 #include "qvrenamedialog.h"
+#include "qvwindowframe.h"
 
 #include <QFileDialog>
 #include <QMessageBox>
@@ -57,6 +58,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     // eog's header-bar controls, in a slim bar under the native title bar.
     zoomBarWidget = new QVZoomBar(graphicsView, this);
     addToolBar(Qt::TopToolBarArea, zoomBarWidget);
+    // The bar as the title bar (frameless window), unless the system title bar is chosen.
+    if (QVWindowFrame::wanted())
+        new QVWindowFrame(this, zoomBarWidget);
     connect(zoomBarWidget, &QVZoomBar::fullscreenRequested, this, &MainWindow::toggleFullScreen);
     connect(zoomBarWidget, &QVZoomBar::menuActionTriggered, this,
             [this](QAction *action) { ActionManager::actionTriggered(action, this); });

@@ -18,6 +18,8 @@
 #include "qvzoombar.h"
 #include "qvinfodialog.h"
 #include "qvwelcomedialog.h"
+#include "qvwindowframe.h"
+#include "actionmanager.h"
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -81,6 +83,10 @@ private slots:
     void mainWindowZoomBar();
     void mainWindowZoomBarKeys();
     void zoomBarWindowControls();
+    void windowFrameEdges();
+    void windowFrameLayout();
+    void windowFrameStates();
+    void windowFrameSetting();
     void newWindowFirstShowSize_data();
     void newWindowFirstShowSize();
     void newWindowShowsAfterFailedLoad_data();
@@ -101,6 +107,9 @@ private:
 void ViewBehaviourTests::initTestCase()
 {
     QVERIFY(dir.isValid());
+    // No welcome dialog over the test windows (it takes their input); newWindowWelcomeDialog
+    // clears this itself.
+    QSettings().setValue("firstlaunch", true);
     largePath = dir.filePath("large.png");
     smallPath = dir.filePath("small.png");
 
@@ -1542,6 +1551,164 @@ void ViewBehaviourTests::zoomBarWindowControls()
     QTRY_VERIFY(label->isHidden());
 }
 
+void ViewBehaviourTests::windowFrameEdges()
+{
+    // 5 px grips along the edges; within 16 px of a corner they resize both ways.
+    const QSize size(800, 600);
+    const auto edges = [&size](int x, int y) { return QVWindowFrame::edgesAt(size, QPoint(x, y)); };
+    QCOMPARE(edges(0, 300), Qt::Edges(Qt::LeftEdge));
+    QCOMPARE(edges(799, 300), Qt::Edges(Qt::RightEdge));
+    QCOMPARE(edges(400, 0), Qt::Edges(Qt::TopEdge));
+    QCOMPARE(edges(400, 599), Qt::Edges(Qt::BottomEdge));
+    QCOMPARE(edges(2, 2), Qt::TopEdge | Qt::LeftEdge);
+    QCOMPARE(edges(15, 2), Qt::TopEdge | Qt::LeftEdge);
+    QCOMPARE(edges(16, 2), Qt::Edges(Qt::TopEdge));
+    QCOMPARE(edges(797, 10), Qt::TopEdge | Qt::RightEdge);
+    QCOMPARE(edges(2, 590), Qt::BottomEdge | Qt::LeftEdge);
+    QCOMPARE(edges(5, 300), Qt::Edges());
+    QCOMPARE(edges(400, 300), Qt::Edges());
+    QCOMPARE(edges(-1, 300), Qt::Edges());
+    QCOMPARE(edges(800, 300), Qt::Edges());
+}
+
+void ViewBehaviourTests::windowFrameLayout()
+{
+    auto *window = new MainWindow;
+    window->resize(800, 600);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(window->windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVZoomBar *bar = window->zoomBar();
+    QVERIFY(bar->hasWindowControls());
+    window->setWindowTitle("title test");
+    QTRY_COMPARE(bar->titleLabel()->text(), QString("title test"));
+
+    // The grips lie on the edges, above everything else.
+    const QRect r = window->rect();
+    const auto grip = [window](const char *name) { return window->findChild<QWidget *>(name); };
+    QVERIFY(grip("gripTop") && grip("gripBottom") && grip("gripLeft") && grip("gripRight"));
+    QCOMPARE(grip("gripTop")->geometry(), QRect(0, 0, r.width(), QVWindowFrame::gripSize));
+    QCOMPARE(grip("gripBottom")->geometry(),
+             QRect(0, r.height() - QVWindowFrame::gripSize, r.width(), QVWindowFrame::gripSize));
+    QCOMPARE(grip("gripLeft")->geometry(), QRect(0, 0, QVWindowFrame::gripSize, r.height()));
+    QCOMPARE(grip("gripRight")->geometry(),
+             QRect(r.width() - QVWindowFrame::gripSize, 0, QVWindowFrame::gripSize, r.height()));
+    QCOMPARE(window->childAt(400, 1), grip("gripTop"));
+    // Hover (QTest::mouseMove doesn't reach a hovered child on every platform plugin).
+    const auto hover = [](QWidget *widget, const QPoint &pos) {
+        QMouseEvent move(QEvent::MouseMove, pos, widget->mapToGlobal(pos), Qt::NoButton,
+                         Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(widget, &move);
+        return widget->cursor().shape();
+    };
+    QCOMPARE(hover(grip("gripTop"), QPoint(400, 2)), Qt::SizeVerCursor);
+    QCOMPARE(hover(grip("gripLeft"), QPoint(2, 300)), Qt::SizeHorCursor);
+    QCOMPARE(hover(grip("gripTop"), QPoint(2, 2)), Qt::SizeFDiagCursor);
+    QCOMPARE(hover(grip("gripRight"), QPoint(2, 590)), Qt::SizeFDiagCursor);
+    QCOMPARE(hover(grip("gripBottom"), QPoint(2, 2)), Qt::SizeBDiagCursor);
+
+    // A 1 px outline on the window's edge pixels only.
+    QWidget *outline = window->findChild<QWidget *>("frameOutline");
+    QVERIFY(outline && outline->isVisible());
+    QCOMPARE(outline->geometry(), r);
+    QCOMPARE(outline->mask(), QRegion(r).subtracted(QRegion(r.adjusted(1, 1, -1, -1))));
+    QVERIFY(outline->testAttribute(Qt::WA_TransparentForMouseEvents));
+
+    // Never narrower than the bar's controls.
+    QCOMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
+    window->resize(100, 400);
+    QVERIFY(window->width() >= window->minimumWidth());
+
+    // Mouse on the bar's empty space (the title): double-click maximises and restores; a
+    // right-click and a drag don't crash or change the state (offscreen has no system move).
+    window->resize(800, 600);
+    const QPoint titlePos = bar->titleLabel()->geometry().center();
+    QTest::mouseDClick(bar, Qt::LeftButton, Qt::NoModifier, titlePos);
+    QTRY_VERIFY(window->isMaximized());
+    QTest::mouseDClick(bar, Qt::LeftButton, Qt::NoModifier, titlePos);
+    QTRY_VERIFY(!window->isMaximized());
+    QTest::mouseClick(bar, Qt::RightButton, Qt::NoModifier, titlePos);
+    QTest::mousePress(bar, Qt::LeftButton, Qt::NoModifier, titlePos);
+    QTest::mouseMove(bar, titlePos + QPoint(QApplication::startDragDistance() + 5, 0));
+    QTest::mouseRelease(bar, Qt::LeftButton, Qt::NoModifier,
+                        titlePos + QPoint(QApplication::startDragDistance() + 5, 0));
+    QVERIFY(!window->isMaximized());
+
+    // A disabled control (zoom in, no image loaded) passes its clicks to the bar: they must
+    // not maximise the window.
+    auto *zoomInButton = bar->findChild<QToolButton *>("zoomInButton");
+    QVERIFY(!zoomInButton->isEnabled());
+    // Through the window, as real input arrives (it then reaches the bar).
+    const QPoint zoomInPos = zoomInButton->mapTo(window, zoomInButton->rect().center());
+    QTest::mouseDClick(window->windowHandle(), Qt::LeftButton, Qt::NoModifier, zoomInPos);
+    QTest::qWait(50);
+    QVERIFY(!window->isMaximized());
+    window->close();
+}
+
+void ViewBehaviourTests::windowFrameStates()
+{
+    auto *window = new MainWindow;
+    window->resize(800, 600);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const QStringList frameParts = { "gripTop", "gripBottom", "gripLeft", "gripRight",
+                                     "frameOutline" };
+    const auto partsVisible = [window, frameParts](bool visible) {
+        for (const QString &name : frameParts)
+            if (window->findChild<QWidget *>(name)->isVisible() != visible)
+                return false;
+        return true;
+    };
+    auto *maximize = window->zoomBar()->findChild<QToolButton *>("maximizeButton");
+    QVERIFY(partsVisible(true));
+
+    window->showMaximized();
+    QTRY_VERIFY(partsVisible(false));
+    QCOMPARE(maximize->toolTip(), QString("Restore"));
+    window->showNormal();
+    QTRY_VERIFY(partsVisible(true));
+    QCOMPARE(maximize->toolTip(), QString("Maximize"));
+
+    window->toggleFullScreen();
+    QTRY_VERIFY(partsVisible(false));
+    QTRY_VERIFY(window->zoomBar()->isHidden());
+    window->toggleFullScreen();
+    QTRY_VERIFY(partsVisible(true));
+    QTRY_VERIFY(!window->zoomBar()->isHidden());
+    window->close();
+}
+
+void ViewBehaviourTests::windowFrameSetting()
+{
+    QSettings settings;
+    settings.setValue("options/systemtitlebar", true);
+    qvApp->getSettingsManager().loadSettings();
+
+    auto *window = new MainWindow;
+    QVERIFY(!window->windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(!window->findChild<QVWindowFrame *>());
+    QVERIFY(!window->zoomBar()->hasWindowControls());
+    window->close();
+
+    // A window from "New Window" follows the setting too.
+    const auto before = QApplication::topLevelWidgets();
+    ActionManager::actionTriggered(qvApp->getActionManager().getAction("newwindow"));
+    MainWindow *created = nullptr;
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+        auto *w = qobject_cast<MainWindow *>(widget);
+        if (w && !before.contains(w))
+            created = w;
+    }
+    QVERIFY(created);
+    QVERIFY(!created->windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(!created->zoomBar()->hasWindowControls());
+    created->close();
+
+    settings.setValue("options/systemtitlebar", false);
+    qvApp->getSettingsManager().loadSettings();
+}
+
 namespace {
 // Records the window's size when it is first shown.
 class FirstShowRecorder : public QObject
@@ -1572,8 +1739,10 @@ QList<QVWelcomeDialog *> visibleWelcomeDialogs()
 void ViewBehaviourTests::newWindowFirstShowSize_data()
 {
     QTest::addColumn<bool>("menuBar");
-    QTest::newRow("menu bar off") << false;
-    QTest::newRow("menu bar on") << true;
+    QTest::addColumn<bool>("systemTitleBar");
+    QTest::newRow("one bar") << false << false;
+    QTest::newRow("one bar, menu bar on") << true << false;
+    QTest::newRow("system title bar") << false << true;
 }
 
 void ViewBehaviourTests::newWindowFirstShowSize()
@@ -1581,8 +1750,10 @@ void ViewBehaviourTests::newWindowFirstShowSize()
     // A window opened for an image appears already at eog's size (KWin reasserts the size a
     // window first had, so showing at 640 x 480 and resizing after the load can snap back).
     QFETCH(bool, menuBar);
+    QFETCH(bool, systemTitleBar);
     QSettings settings;
     settings.setValue("options/menubarenabled", menuBar);
+    settings.setValue("options/systemtitlebar", systemTitleBar);
     qvApp->getSettingsManager().loadSettings();
     QString mediumPath = dir.filePath("medium.png");
     QImage medium(600, 400, QImage::Format_RGB32);
@@ -1614,6 +1785,7 @@ void ViewBehaviourTests::newWindowFirstShowSize()
 
     w->removeEventFilter(&recorder);
     settings.setValue("options/menubarenabled", false);
+    settings.setValue("options/systemtitlebar", false);
     qvApp->getSettingsManager().loadSettings();
     w->close();
 }

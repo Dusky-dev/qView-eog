@@ -65,6 +65,8 @@ configures=$(grep -E 'xdg_toplevel@[0-9]+\.configure\(' "$work/wayland.log" | gr
 geometries=$(grep -E 'xdg_surface@[0-9]+\.set_window_geometry\(' "$work/wayland.log")
 echo "$configures"
 echo "$geometries"
+# A frameless window asks for no server-side decoration.
+grep -E 'zxdg_toplevel_decoration_v1@[0-9]+\.(set_mode|configure)\(' "$work/wayland.log"
 
 status=0
 if [ -z "$configures" ]; then

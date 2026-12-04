@@ -10,6 +10,8 @@ set(TEST_SOURCES
     ../src/openwith.cpp
     ../src/qvgraphicsview.cpp
     ../src/qvzoombar.cpp
+    ../src/qvwindowframe.cpp
+    ../src/qvwindowplatform.cpp
     ../src/qvoptionsdialog.cpp
     ../src/qvapplication.cpp
     ../src/qvaboutdialog.cpp
