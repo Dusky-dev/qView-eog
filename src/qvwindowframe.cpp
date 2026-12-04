@@ -286,7 +286,10 @@ bool QVWindowFrame::eventFilter(QObject *watched, QEvent *event)
         return true;
     case QEvent::MouseButtonDblClick: {
         auto *mouse = static_cast<QMouseEvent *>(event);
-        if (mouse->button() != Qt::LeftButton || !isBarEmptySpace(eventPos(mouse)))
+        // From a disabled control: it stops here (the window would toggle fullscreen).
+        if (!isBarEmptySpace(eventPos(mouse)))
+            return true;
+        if (mouse->button() != Qt::LeftButton)
             return false;
         toggleMaximized();
         return true;

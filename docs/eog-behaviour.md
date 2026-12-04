@@ -197,8 +197,11 @@ No row is slower beyond run-to-run noise.
 - One bar (Qt 6.4 and 5.15, offscreen and xcb): grips on the edges with the right cursors
   and corner rule, the outline's 1 px mask, minimum width with the title shortened and every
   button in the bar, double-click maximising and restoring, maximised and fullscreen hiding
-  grips and outline, the setting (also for "New Window"), and the shadow's tiles. Mutation
-  checks: a plain label for the title, or a minimum width without the spacing, fail the tests.
+  grips and outline, the setting (also for "New Window"), the shadow's tiles, the minimum
+  width following a larger font, and the whole title in a tooltip when shortened. A
+  double-click on a disabled control (the zoom field with no image passes its clicks on to the
+  bar) doesn't maximise. Mutation checks: a plain label for the title, a minimum width without
+  the spacing, or treating controls as empty space, fail the tests.
 - First open: the window is first shown at its final size (both layouts, menu bar on and
   off), after a missing file, an empty folder and a broken PNG too, and the welcome dialog
   comes with the window. `tests/check_first_open_kwin.sh` runs the real binary under a
@@ -232,6 +235,11 @@ No row is slower beyond run-to-run noise.
   only under KWin 5.27 / Qt 6.4); resizing from the grips; the X11 window menu (openbox
   ignores the request; needs a KDE X11 session); the Qt 6 shadow (KF6) and the Wayland window
   menu (Qt 6.5+ lines), which compile only there; a screenshot next to eog; the keys again.
+  The bar was rebuilt after the spikes, so also again: dragging, snapping and double-click on
+  Wayland; the shadow coming back after maximise and restore; the three CMake status lines.
+- Several screens: a window is sized before it is shown, against the screen Qt reports for
+  it (usually the primary one), not the one KWin then puts it on; with screens of different
+  sizes the 85% cap may come from the wrong one.
 
 ## Differences from eog that remain
 

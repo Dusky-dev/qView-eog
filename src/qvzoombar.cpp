@@ -13,7 +13,9 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
+#include <QHelpEvent>
 #include <QToolButton>
+#include <QToolTip>
 
 namespace {
 // eog_zoom_entry.c's zoom_levels: the free-zoom section of the zoom menu.
@@ -282,6 +284,19 @@ void QVZoomBar::setZoomLevel(qreal level)
         field->setText(QVZoom::formatPercent(level));
     else
         field->clear();
+}
+
+bool QVZoomBar::event(QEvent *event)
+{
+    // The title lets the mouse through (to move the window), so its tooltip is shown from here.
+    if (event->type() == QEvent::ToolTip && title->isVisible()) {
+        auto *help = static_cast<QHelpEvent *>(event);
+        if (title->geometry().contains(help->pos()) && !title->toolTip().isEmpty()) {
+            QToolTip::showText(help->globalPos(), title->toolTip(), this, title->geometry());
+            return true;
+        }
+    }
+    return QToolBar::event(event);
 }
 
 bool QVZoomBar::eventFilter(QObject *watched, QEvent *event)

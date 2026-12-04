@@ -26,6 +26,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QToolButton>
+#include <QToolTip>
 
 // Sorts first: the Open With menus show only 10 apps.
 static const QString fakeViewerName = QStringLiteral("0 qeog test viewer");
@@ -1630,6 +1631,20 @@ void ViewBehaviourTests::windowFrameLayout()
     bar->setFont(QFont());
     QTRY_COMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
 
+    // A shortened title shows the whole of it on hover (the label lets the mouse through).
+    const QString longTitle = QString(300, 'y') + ".png";
+    window->setWindowTitle(longTitle);
+    QTRY_VERIFY(bar->titleLabel()->text().endsWith(QString::fromUtf8("…")));
+    const QPoint titleInWindow =
+            bar->titleLabel()->mapTo(window, bar->titleLabel()->rect().center());
+    QWidget *under = window->childAt(titleInWindow);
+    QVERIFY(under);
+    const QPoint underPos = under->mapFrom(window, titleInWindow);
+    QHelpEvent help(QEvent::ToolTip, underPos, under->mapToGlobal(underPos));
+    QApplication::sendEvent(under, &help);
+    QTRY_COMPARE(QToolTip::text(), longTitle);
+    QToolTip::hideText();
+
     // Mouse on the bar's empty space (the title): double-click maximises and restores; a
     // right-click and a drag don't crash or change the state (offscreen has no system move).
     window->resize(800, 600);
@@ -1645,15 +1660,18 @@ void ViewBehaviourTests::windowFrameLayout()
                         titlePos + QPoint(QApplication::startDragDistance() + 5, 0));
     QVERIFY(!window->isMaximized());
 
-    // A disabled control (zoom in, no image loaded) passes its clicks to the bar: they must
-    // not maximise the window.
-    auto *zoomInButton = bar->findChild<QToolButton *>("zoomInButton");
-    QVERIFY(!zoomInButton->isEnabled());
-    // Through the window, as real input arrives (it then reaches the bar).
-    const QPoint zoomInPos = zoomInButton->mapTo(window, zoomInButton->rect().center());
-    QTest::mouseDClick(window->windowHandle(), Qt::LeftButton, Qt::NoModifier, zoomInPos);
-    QTest::qWait(50);
-    QVERIFY(!window->isMaximized());
+    // Disabled controls (no image loaded) must not maximise the window either: a disabled
+    // field passes its clicks on to the bar. Through the window, as real input arrives.
+    for (const char *name : { "zoomInButton", "zoomField" }) {
+        auto *control = bar->findChild<QWidget *>(name);
+        QVERIFY(control && !control->isEnabled());
+        const QPoint pos = control->mapTo(window, control->rect().center());
+        QTest::mouseDClick(window->windowHandle(), Qt::LeftButton, Qt::NoModifier, pos);
+        QTest::qWait(50);
+        QVERIFY2(!window->isMaximized(), name);
+        // Nor reach the window, where a double-click toggles fullscreen.
+        QVERIFY2(!window->isFullScreen(), name);
+    }
     window->close();
 }
 
