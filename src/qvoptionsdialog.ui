@@ -595,7 +595,7 @@
              <string>Image resizes &amp;past actual size</string>
             </property>
             <property name="checked">
-             <bool>true</bool>
+             <bool>false</bool>
             </property>
            </widget>
           </item>

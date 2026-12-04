@@ -19,6 +19,8 @@ private slots:
     void init();
     void cleanup();
 
+    void largeImageFitsWithBorder();
+    void smallImageShownAtActualSize();
     void zoomClampsAtTwentyTimes();
     void zoomClampsAtTwoPercent();
     void wheelStepIsFivePercent();
@@ -91,6 +93,33 @@ QRectF ViewBehaviourTests::imageRectInViewport() const
             return view->viewportTransform().mapRect(pixmapItem->sceneBoundingRect());
     }
     return QRectF(QPointF(), QSizeF(imageSize) * zoom);
+}
+
+void ViewBehaviourTests::largeImageFitsWithBorder()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(view->isFitted());
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 0.95 * view->viewport()->width() / 4000.0));
+    // A small gap on the limiting side (left and right), centred.
+    const QRectF rect = imageRectInViewport();
+    const qreal gap = view->viewport()->width() * 0.025;
+    QVERIFY2(qAbs(rect.left() - gap) <= 1.0 && qAbs(view->viewport()->width() - rect.right() - gap) <= 1.0,
+             qPrintable(QString("left %1 right %2").arg(rect.left()).arg(rect.right())));
+    // Zooming in can fill the window edge to edge (two 5% steps pass 100% of the width).
+    view->zoomIn();
+    view->zoomIn();
+    const QRectF zoomed = imageRectInViewport();
+    QVERIFY(zoomed.left() <= 0.5 && zoomed.right() >= view->viewport()->width() - 0.5);
+}
+
+void ViewBehaviourTests::smallImageShownAtActualSize()
+{
+    QVERIFY(load(smallPath));
+    QCOMPARE(view->getZoomLevel(), 1.0);
+    const QRectF rect = imageRectInViewport();
+    QVERIFY(qAbs(rect.width() - 200) <= 1.0);
+    const QPointF offCentre = rect.center() - QRectF(view->viewport()->rect()).center();
+    QVERIFY(qAbs(offCentre.x()) <= 1.0 && qAbs(offCentre.y()) <= 1.0);
 }
 
 void ViewBehaviourTests::zoomClampsAtTwentyTimes()

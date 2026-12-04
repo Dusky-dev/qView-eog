@@ -708,92 +708,45 @@ void QVGraphicsView::goToFile(const GoToFileMode &mode, int index)
 
 void QVGraphicsView::fitInViewMarginless(const QRectF &rect)
 {
-#ifdef COCOA_LOADED
-    int obscuredHeight = QVCocoaFunctions::getObscuredHeight(window()->windowHandle());
-#else
-    int obscuredHeight = 0;
-#endif
-
-    // Set adjusted image size / bounding rect based on
-    QSize adjustedImageSize = getCurrentFileDetails().loadedPixmapSize;
-    QRectF adjustedBoundingRect = rect;
-
-    switch (qvGetSettingInt(CropMode)) { // should be enum tbh
-    case 1: // only take into account height
-    {
-        adjustedImageSize.setWidth(1);
-        adjustedBoundingRect.setWidth(1);
-        break;
-    }
-    case 2: // only take into account width
-    {
-        adjustedImageSize.setHeight(1);
-        adjustedBoundingRect.setHeight(1);
-        break;
-    }
-    }
-    adjustedBoundingRect.moveCenter(rect.center());
-
-    if (!scene() || adjustedBoundingRect.isNull())
+    const QSize imageSize = getCurrentFileDetails().loadedPixmapSize;
+    if (!scene() || rect.isEmpty() || imageSize.isEmpty())
         return;
 
-    // Reset the view scale to 1:1.
-    QRectF unity = transform().mapRect(QRectF(0, 0, 1, 1));
+    QSizeF fitSize = imageSize;
+    switch (qvGetSettingInt(CropMode)) { // should be enum tbh
+    case 1: // only take into account height
+        fitSize.setWidth(0);
+        break;
+    case 2: // only take into account width
+        fitSize.setHeight(0);
+        break;
+    }
+
+    // Like eog: shrink to fit but don't enlarge small images in a window; fullscreen enlarges.
+    const bool upscale =
+            qvGetSettingBool(PastActualSizeEnabled) || window()->windowState().testFlag(Qt::WindowFullScreen);
+    const qreal fit =
+            QVZoom::fitZoom(fitSize, visibleViewportRect().size(), QVZoom::fitMargin, upscale);
+
+    // Reset the view scale to 1:1, keeping any mirror or flip.
+    const QRectF unity = transform().mapRect(QRectF(0, 0, 1, 1));
     if (unity.isEmpty())
         return;
     scale(1 / unity.width(), 1 / unity.height());
 
-    // Determine what we are resizing to
-    const int adjWidth = width() - MARGIN;
-    const int adjHeight = height() - MARGIN - obscuredHeight;
+    // The item may hold a pre-scaled pixmap, so scale it to show the original size at `fit`.
+    const qreal itemScale = fit * imageSize.width() / rect.width();
+    scale(itemScale, itemScale);
+    absoluteTransform = QTransform::fromScale(fit, fit);
 
-    QRectF viewRect;
-    // Resize to window size unless you are meant to stop at the actual size, basically
-    if (qvGetSettingBool(PastActualSizeEnabled)
-        || (adjustedImageSize.width() >= adjWidth || adjustedImageSize.height() >= adjHeight)) {
-        viewRect = viewport()->rect().adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN);
-        viewRect.setHeight(viewRect.height() - obscuredHeight);
-    } else {
-        // stop at actual size
-        viewRect = QRect(QPoint(), getCurrentFileDetails().loadedPixmapSize);
-        QPoint center = this->rect().center();
-        center.setY(center.y() - obscuredHeight);
-        viewRect.moveCenter(center);
-    }
-
-    if (viewRect.isEmpty())
-        return;
-
-    // Find the ideal x / y scaling ratio to fit \a rect in the view.
-    QRectF sceneRect = transform().mapRect(adjustedBoundingRect);
-    if (sceneRect.isEmpty())
-        return;
-
-    qreal xratio = viewRect.width() / sceneRect.width();
-    qreal yratio = viewRect.height() / sceneRect.height();
-
-    xratio = yratio = qMin(xratio, yratio);
-
-    // Find and set the transform required to fit the original image
-    // Compact version of above code
-    QRectF sceneRect2 = transform().mapRect(QRectF({}, adjustedImageSize));
-    qreal absoluteRatio =
-            qMin(viewRect.width() / sceneRect2.width(), viewRect.height() / sceneRect2.height());
-
-    absoluteTransform = QTransform::fromScale(absoluteRatio, absoluteRatio);
-
-    // Scale and center on the center of \a rect.
-    scale(xratio, yratio);
-    centerOn(adjustedBoundingRect.center());
-
-    // variables
     zoomBasis = transform();
-
+    zoomBasisScaleFactor = 1.0;
     isOriginalSize = false;
     fitted = true;
-    fitZoomLevel = absoluteRatio;
+    fitZoomLevel = fit;
     updateFilteringMode();
-    zoomBasisScaleFactor = 1.0;
+
+    centerOn(rect.center());
 }
 
 void QVGraphicsView::fitInViewMarginless(const QGraphicsItem *item)

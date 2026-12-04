@@ -127,7 +127,6 @@ private:
 
     QGraphicsPixmapItem *loadedPixmapItem;
 
-    constexpr static int MARGIN = -2;
     constexpr static qreal MAX_EXPENSIVE_SCALING_SIZE = 3;
 
     // Set to too high a value to activate for now...

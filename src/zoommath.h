@@ -24,6 +24,10 @@ constexpr qreal defaultStepMultiplier = 1.05;
 // Each step changes the shown percentage by at least this much (eog: zoom + 0.01).
 constexpr qreal minimumVisibleStep = 0.01;
 
+// The fitted view uses this fraction of the window on its limiting side, leaving a small
+// border on first display. Zooming in can still fill the window edge to edge.
+constexpr qreal fitMargin = 0.95;
+
 // Below this difference two zoom levels are treated as equal (eog's DOUBLE_EQUAL).
 constexpr qreal epsilon = 1e-6;
 
@@ -103,6 +107,25 @@ inline qreal previousPreferredLevel(qreal zoom)
             break;
     }
     return result;
+}
+
+// Zoom that fits an image in the view with the given margin fraction. A side of the image
+// given as 0 is ignored (fit to the other side only). Without upscale the image is never
+// shown larger than actual size. Like eog's fit, the result is kept within 2%..2000%.
+inline qreal fitZoom(const QSizeF &imageSize, const QSizeF &viewSize, qreal margin, bool upscale)
+{
+    qreal zoom = -1;
+    if (imageSize.width() > 0)
+        zoom = viewSize.width() * margin / imageSize.width();
+    if (imageSize.height() > 0) {
+        const qreal heightZoom = viewSize.height() * margin / imageSize.height();
+        zoom = zoom < 0 ? heightZoom : qMin(zoom, heightZoom);
+    }
+    if (zoom <= 0)
+        return 1.0;
+    if (!upscale)
+        zoom = qMin(zoom, 1.0);
+    return qBound(minZoom, zoom, maxZoom);
 }
 
 // Where the image's leading edge should sit along one axis of the visible area, given the

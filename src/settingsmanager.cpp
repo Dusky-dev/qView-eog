@@ -41,7 +41,7 @@ static const SettingDefinition settingDefinitions[] = {
     { SettingsManager::Setting::FractionalZoom, false, "fractionalzoom" },
     { SettingsManager::Setting::CursorZoom, true, "cursorzoom" },
     { SettingsManager::Setting::CropMode, 0, "cropmode" },
-    { SettingsManager::Setting::PastActualSizeEnabled, true, "pastactualsizeenabled" },
+    { SettingsManager::Setting::PastActualSizeEnabled, false, "pastactualsizeenabled" },
     { SettingsManager::Setting::ColorSpaceConversion, 1, "colorspaceconversion" },
     // Miscellaneous settings
     { SettingsManager::Setting::Language, "system", "language" },
