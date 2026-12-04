@@ -242,6 +242,12 @@ bool QVWindowFrame::eventFilter(QObject *watched, QEvent *event)
         return false;
 
     switch (event->type()) {
+    case QEvent::LayoutRequest:
+    case QEvent::FontChange:
+    case QEvent::StyleChange:
+        // The buttons may have grown: never let them be pushed out of the bar.
+        window->setMinimumWidth(bar->controlsMinimumWidth());
+        return false;
     case QEvent::MouseButtonPress: {
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (!isBarEmptySpace(eventPos(mouse)))

@@ -1620,6 +1620,15 @@ void ViewBehaviourTests::windowFrameLayout()
     QCOMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
     window->resize(100, 400);
     QVERIFY(window->width() >= window->minimumWidth());
+    // It follows the bar when its controls grow (a larger font, another style).
+    const int before = window->minimumWidth();
+    QFont larger = bar->font();
+    larger.setPointSizeF(larger.pointSizeF() * 2);
+    bar->setFont(larger);
+    QTRY_VERIFY(window->minimumWidth() > before);
+    QTRY_COMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
+    bar->setFont(QFont());
+    QTRY_COMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
 
     // Mouse on the bar's empty space (the title): double-click maximises and restores; a
     // right-click and a drag don't crash or change the state (offscreen has no system move).
