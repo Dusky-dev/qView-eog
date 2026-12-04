@@ -169,7 +169,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     if (!settings.value("firstlaunch", false).toBool()) {
         settings.setValue("firstlaunch", true);
         settings.setValue("configversion", VERSION);
-        qvApp->openWelcomeDialog(this);
+        // Opened with the window, which may wait for its first image.
+        welcomeOnFirstShow = true;
     }
 }
 
@@ -219,6 +220,14 @@ void MainWindow::showEvent(QShowEvent *event)
     }
 
     QMainWindow::showEvent(event);
+
+    if (!shownOnce) {
+        shownOnce = true;
+        if (welcomeOnFirstShow) {
+            welcomeOnFirstShow = false;
+            QTimer::singleShot(0, this, [this]() { qvApp->openWelcomeDialog(this); });
+        }
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -589,8 +598,12 @@ void MainWindow::setWindowSize()
 
     QSize imageSize = getCurrentFileDetails().loadedPixmapSize;
 
-    // Try to grab the current screen
-    QScreen *currentScreen = screenContaining(frameGeometry());
+    // Try to grab the current screen (a window never shown has no frame yet, and has a
+    // position only if one was restored)
+    const bool placedByWindowManager = !shownOnce && !testAttribute(Qt::WA_Moved);
+    QScreen *currentScreen = placedByWindowManager
+            ? screen()
+            : screenContaining(shownOnce ? frameGeometry() : geometry());
 
     // makeshift validity check
     bool screenValid = QGuiApplication::screens().contains(currentScreen);
@@ -600,8 +613,8 @@ void MainWindow::setWindowSize()
 
     QSize extraWidgetsSize{ 0, 0 };
 
-    if (menuBar()->isVisible())
-        extraWidgetsSize.rheight() += menuBar()->height();
+    if (!menuBar()->isHidden())
+        extraWidgetsSize.rheight() += menuBar()->sizeHint().height();
     if (!zoomBarWidget->isHidden())
         extraWidgetsSize.rheight() += zoomBarWidget->sizeHint().height();
 
@@ -638,6 +651,24 @@ void MainWindow::setWindowSize()
     const QSize windowSize = (imageSize + eogWindowSlack + extraWidgetsSize)
                                      .expandedTo(QSize(eogMinWindowWidth, eogMinWindowHeight))
                                      .boundedTo(hardLimitSize + extraWidgetsSize);
+
+    // A window not shown yet only gets its size: the window manager places it, as for eog.
+    // One with a restored position keeps its centre, inside the screen.
+    if (placedByWindowManager) {
+        resize(windowSize);
+        return;
+    }
+    if (!shownOnce) {
+        const QRect available = currentScreen->availableGeometry();
+        QRect rect(QPoint(), windowSize);
+        rect.moveCenter(geometry().center());
+        rect.moveLeft(qBound(available.left(), rect.left(),
+                             qMax(available.left(), available.right() + 1 - rect.width())));
+        rect.moveTop(qBound(available.top(), rect.top(),
+                            qMax(available.top(), available.bottom() + 1 - rect.height())));
+        setGeometry(rect);
+        return;
+    }
 
     // Match center after new geometry
     // This is smoother than a single geometry set for some reason
@@ -693,6 +724,18 @@ bool MainWindow::getIsPixmapLoaded() const
 void MainWindow::setJustLaunchedWithImage(bool value)
 {
     justLaunchedWithImage = value;
+}
+
+void MainWindow::showWhenLoaded()
+{
+    if (isVisible() || showWhenLoadedConnection)
+        return;
+    // The view sizes the window (setWindowSize) before it emits fileChanged.
+    showWhenLoadedConnection = connect(graphicsView, &QVGraphicsView::fileChanged, this, [this]() {
+        disconnect(showWhenLoadedConnection);
+        show();
+        raise();
+    });
 }
 
 void MainWindow::openUrl(const QUrl &url)

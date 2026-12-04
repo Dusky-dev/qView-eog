@@ -17,6 +17,7 @@
 #include "zoommath.h"
 #include "qvzoombar.h"
 #include "qvinfodialog.h"
+#include "qvwelcomedialog.h"
 #include <QLineEdit>
 #include <QMenu>
 #include <QToolButton>
@@ -77,6 +78,11 @@ private slots:
     void zoomBarLimitsLikeEog();
     void mainWindowZoomBar();
     void mainWindowZoomBarKeys();
+    void newWindowFirstShowSize_data();
+    void newWindowFirstShowSize();
+    void newWindowShowsAfterFailedLoad_data();
+    void newWindowShowsAfterFailedLoad();
+    void newWindowWelcomeDialog();
 
 private:
     bool load(const QString &path);
@@ -1455,6 +1461,133 @@ void ViewBehaviourTests::mainWindowZoomBarKeys()
     QTest::keyClicks(field, "37");
     windowView->setFocus(Qt::MouseFocusReason);
     QTRY_COMPARE(field->text(), QVZoom::formatPercent(before));
+}
+
+namespace {
+// Records the window's size when it is first shown.
+class FirstShowRecorder : public QObject
+{
+public:
+    QSize size;
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Show && size.isEmpty())
+            size = static_cast<QWidget *>(watched)->size();
+        return false;
+    }
+};
+
+QList<QVWelcomeDialog *> visibleWelcomeDialogs()
+{
+    QList<QVWelcomeDialog *> dialogs;
+    const auto widgets = QApplication::topLevelWidgets();
+    for (QWidget *widget : widgets) {
+        auto *dialog = qobject_cast<QVWelcomeDialog *>(widget);
+        if (dialog && dialog->isVisible())
+            dialogs.append(dialog);
+    }
+    return dialogs;
+}
+} // namespace
+
+void ViewBehaviourTests::newWindowFirstShowSize_data()
+{
+    QTest::addColumn<bool>("menuBar");
+    QTest::newRow("menu bar off") << false;
+    QTest::newRow("menu bar on") << true;
+}
+
+void ViewBehaviourTests::newWindowFirstShowSize()
+{
+    // A window opened for an image appears already at eog's size (KWin reasserts the size a
+    // window first had, so showing at 640 x 480 and resizing after the load can snap back).
+    QFETCH(bool, menuBar);
+    QSettings settings;
+    settings.setValue("options/menubarenabled", menuBar);
+    qvApp->getSettingsManager().loadSettings();
+    QString mediumPath = dir.filePath("medium.png");
+    QImage medium(600, 400, QImage::Format_RGB32);
+    medium.fill(Qt::white);
+    QVERIFY(medium.save(mediumPath));
+
+    auto *w = QVApplication::newWindow(false);
+    QVERIFY(!w->isVisible());
+    FirstShowRecorder recorder;
+    w->installEventFilter(&recorder);
+    QVApplication::openFile(w, mediumPath, true);
+    QTRY_VERIFY_WITH_TIMEOUT(w->isVisible(), 10000);
+    QVERIFY(QTest::qWaitForWindowExposed(w));
+    auto *windowView = w->findChild<QVGraphicsView *>();
+    QVERIFY(windowView);
+    QCOMPARE(recorder.size, w->size());
+    // At 100% with eog's slack when that fits in 85% of the screen (Qt 5's offscreen screen
+    // is 800 x 600: then the image is scaled to fit).
+    const QSize needed = w->size() - windowView->viewport()->size() + QSize(652, 454);
+    const QSize screen = w->screen()->size();
+    if (needed.width() <= screen.width() * 0.85 && needed.height() <= screen.height() * 0.85) {
+        QCOMPARE(windowView->viewport()->size(), QSize(652, 454));
+        QCOMPARE(windowView->getZoomLevel(), 1.0);
+    } else {
+        QVERIFY(windowView->getZoomLevel() <= 1.0);
+        QVERIFY(!windowView->isImageMovable());
+    }
+    QVERIFY(w->screen()->availableGeometry().contains(w->geometry()));
+
+    w->removeEventFilter(&recorder);
+    settings.setValue("options/menubarenabled", false);
+    qvApp->getSettingsManager().loadSettings();
+    w->close();
+}
+
+void ViewBehaviourTests::newWindowShowsAfterFailedLoad_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::newRow("missing file") << dir.filePath("does-not-exist.png");
+    QTest::newRow("empty folder") << QDir(dir.path()).filePath("empty");
+    QTest::newRow("broken png") << dir.filePath("broken.png");
+}
+
+void ViewBehaviourTests::newWindowShowsAfterFailedLoad()
+{
+    QVERIFY(QDir(dir.path()).mkpath("empty"));
+    QFile broken(dir.filePath("broken.png"));
+    QVERIFY(broken.open(QIODevice::WriteOnly));
+    broken.write("not a png");
+    broken.close();
+
+    QFETCH(QString, path);
+    auto *w = QVApplication::newWindow(false);
+    QVERIFY(!w->isVisible());
+    QVApplication::openFile(w, path, true);
+    QTRY_VERIFY_WITH_TIMEOUT(w->isVisible(), 10000);
+    w->close();
+}
+
+void ViewBehaviourTests::newWindowWelcomeDialog()
+{
+    // On first launch the welcome dialog comes with the window, not before it.
+    for (QVWelcomeDialog *dialog : visibleWelcomeDialogs())
+        dialog->close();
+    QTRY_VERIFY(visibleWelcomeDialogs().isEmpty());
+    QSettings settings;
+    settings.remove("firstlaunch");
+
+    auto *w = QVApplication::newWindow(false);
+    QVApplication::openFile(w, largePath, true);
+    QElapsedTimer waited;
+    waited.start();
+    while (!w->isVisible() && waited.elapsed() < 10000) {
+        QVERIFY(visibleWelcomeDialogs().isEmpty());
+        QTest::qWait(5);
+    }
+    QVERIFY(w->isVisible());
+    QTRY_COMPARE(visibleWelcomeDialogs().size(), 1);
+    visibleWelcomeDialogs().constFirst()->close();
+    QTRY_VERIFY(visibleWelcomeDialogs().isEmpty());
+    QVERIFY(w->isVisible());
+
+    settings.setValue("firstlaunch", true);
+    w->close();
 }
 
 int main(int argc, char *argv[])

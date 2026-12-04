@@ -46,6 +46,9 @@ public:
 
     void setJustLaunchedWithImage(bool value);
 
+    // Shows and raises a hidden window when its view next reports a load (or a failed one).
+    void showWhenLoaded();
+
     QScreen *screenContaining(const QRect &rect);
 
     void openRecent(int i);
@@ -195,6 +198,10 @@ private:
     QColor customBackgroundColor;
 
     bool justLaunchedWithImage;
+
+    bool shownOnce = false;
+    bool welcomeOnFirstShow = false;
+    QMetaObject::Connection showWhenLoadedConnection;
 
     Qt::WindowStates storedWindowState;
 
