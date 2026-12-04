@@ -99,10 +99,10 @@ void ZoomMathTests::fitLeavesMargin()
 {
     // 4000x3000 in 1000x800: width limits, 95% of 1000 / 4000.
     QVERIFY(qFuzzyCompare(fitZoom(QSizeF(4000, 3000), QSizeF(1000, 800), fitMargin, false),
-                          0.95 * 1000 / 4000));
+                          fitMargin * 1000 / 4000));
     // Tall image: height limits.
     QVERIFY(qFuzzyCompare(fitZoom(QSizeF(1000, 4000), QSizeF(1000, 800), fitMargin, false),
-                          0.95 * 800 / 4000));
+                          fitMargin * 800 / 4000));
     // A huge image is kept at 2%, like eog's fit.
     QCOMPARE(fitZoom(QSizeF(200000, 100), QSizeF(1000, 800), fitMargin, false), minZoom);
 }
@@ -111,15 +111,18 @@ void ZoomMathTests::fitDoesNotUpscaleInWindow()
 {
     QCOMPARE(fitZoom(QSizeF(200, 100), QSizeF(1000, 800), fitMargin, false), 1.0);
     QVERIFY(qFuzzyCompare(fitZoom(QSizeF(200, 100), QSizeF(1000, 800), fitMargin, true),
-                          0.95 * 1000 / 200));
-    // Between 95% and 100% of the view: shrunk so the border still shows.
-    QVERIFY(fitZoom(QSizeF(980, 100), QSizeF(1000, 800), fitMargin, false) < 1.0);
+                          fitMargin * 1000 / 200));
+    // A margin below 1 shrinks an image that would otherwise just fit.
+    QVERIFY(fitZoom(QSizeF(980, 100), QSizeF(1000, 800), 0.95, false) < 1.0);
+    // eog's fit has no margin: an image that fits is shown at actual size.
+    QCOMPARE(fitMargin, 1.0);
+    QCOMPARE(fitZoom(QSizeF(1000, 100), QSizeF(1000, 800), fitMargin, false), 1.0);
 }
 
 void ZoomMathTests::fitIgnoresCroppedSide()
 {
     QVERIFY(qFuzzyCompare(fitZoom(QSizeF(0, 4000), QSizeF(1000, 800), fitMargin, false),
-                          0.95 * 800 / 4000));
+                          fitMargin * 800 / 4000));
     QCOMPARE(fitZoom(QSizeF(0, 0), QSizeF(1000, 800), fitMargin, false), 1.0);
 }
 

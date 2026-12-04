@@ -6,7 +6,6 @@
 #include "qvrenamedialog.h"
 
 #include <QFileDialog>
-#include <QtMath>
 #include <QMessageBox>
 #include <QString>
 #include <QGraphicsPixmapItem>
@@ -539,6 +538,17 @@ void MainWindow::updateWindowFilePath()
                                                : "");
 }
 
+namespace {
+// eog sizes its first window to the image plus its own chrome (eog_window_obtain_desired_size).
+// Measured on eog 45.3 under openbox, the image view then ends up 10 px larger than the image
+// in each direction, giving the thin black border it shows around an image that fits on
+// screen. That comes from GTK's layout, not from a constant in eog's source.
+constexpr int eogWindowSlack = 10;
+// eog's EOG_WINDOW_MIN_WIDTH / EOG_WINDOW_MIN_HEIGHT.
+constexpr int eogMinWindowWidth = 360;
+constexpr int eogMinWindowHeight = 350;
+} // namespace
+
 void MainWindow::setWindowSize()
 {
     if (!getCurrentFileDetails().isPixmapLoaded)
@@ -563,11 +573,7 @@ void MainWindow::setWindowSize()
             qvApp->getSettingsManager().getInt(SettingsManager::Setting::MaxWindowResizedPercentage)
             / 100.0;
 
-    // Leave room for the fitted view's border, so an image that fits on screen is shown at
-    // actual size.
-    const QSize loadedSize = getCurrentFileDetails().loadedPixmapSize;
-    QSize imageSize(qCeil(loadedSize.width() / QVZoom::fitMargin),
-                    qCeil(loadedSize.height() / QVZoom::fitMargin));
+    QSize imageSize = getCurrentFileDetails().loadedPixmapSize;
 
     // Try to grab the current screen
     QScreen *currentScreen = screenContaining(frameGeometry());
@@ -591,7 +597,11 @@ void MainWindow::setWindowSize()
     const QSize hardLimitSize = currentScreen->availableSize() - windowFrameSize - extraWidgetsSize;
     const QSize screenSize = currentScreen->size();
     const QSize minWindowSize = (screenSize * minWindowResizedPercentage).boundedTo(hardLimitSize);
-    const QSize maxWindowSize = (screenSize * maxWindowResizedPercentage).boundedTo(hardLimitSize);
+    // Like eog, the maximum is for the whole window, so the image gets what is left after the
+    // menu bar and the slack.
+    const QSize maxWindowSize = ((screenSize * maxWindowResizedPercentage).boundedTo(hardLimitSize)
+                                 - extraWidgetsSize - QSize(eogWindowSlack, eogWindowSlack))
+                                        .expandedTo(QSize(1, 1));
 
     if (imageSize.width() < minWindowSize.width() && imageSize.height() < minWindowSize.height()) {
         imageSize.scale(minWindowSize, Qt::KeepAspectRatio);
@@ -608,10 +618,15 @@ void MainWindow::setWindowSize()
         imageSize = minimumImageSize;
 #endif
 
+    // Like eog: a few pixels of slack around the image, and never smaller than eog's minimum.
+    const QSize windowSize = (imageSize + QSize(eogWindowSlack, eogWindowSlack) + extraWidgetsSize)
+                                     .expandedTo(QSize(eogMinWindowWidth, eogMinWindowHeight))
+                                     .boundedTo(hardLimitSize + extraWidgetsSize);
+
     // Match center after new geometry
     // This is smoother than a single geometry set for some reason
     QRect oldRect = geometry();
-    resize(imageSize + extraWidgetsSize);
+    resize(windowSize);
     QRect newRect = geometry();
     newRect.moveCenter(oldRect.center());
 

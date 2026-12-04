@@ -25,8 +25,10 @@ static const SettingDefinition settingDefinitions[] = {
     { SettingsManager::Setting::BgColor, "#212121", "bgcolor" },
     { SettingsManager::Setting::TitleBarMode, 1, "titlebarmode" },
     { SettingsManager::Setting::WindowResizeMode, 1, "windowresizemode" },
-    { SettingsManager::Setting::MinWindowResizedPercentage, 20, "minwindowresizedpercentage" },
-    { SettingsManager::Setting::MaxWindowResizedPercentage, 70, "maxwindowresizedpercentage" },
+    // eog: no minimum relative to the screen (it has a fixed 360x350), and a window that would
+    // not fit the screen is scaled to 85% of it.
+    { SettingsManager::Setting::MinWindowResizedPercentage, 0, "minwindowresizedpercentage" },
+    { SettingsManager::Setting::MaxWindowResizedPercentage, 85, "maxwindowresizedpercentage" },
     { SettingsManager::Setting::HideTitlebar, false, "hidetitlebar" },
     { SettingsManager::Setting::ForceDarkMode, true, "forcedarkmode" },
     { SettingsManager::Setting::QuitOnLastWindow, false, "quitonlastwindow" },
@@ -83,6 +85,12 @@ void SettingsManager::migrateFromUpstreamDefaults()
     if (settings.contains("pastactualsizeenabled")
         && settings.value("pastactualsizeenabled").toBool())
         settings.remove("pastactualsizeenabled");
+    if (settings.contains("minwindowresizedpercentage")
+        && settings.value("minwindowresizedpercentage").toInt() == 20)
+        settings.remove("minwindowresizedpercentage");
+    if (settings.contains("maxwindowresizedpercentage")
+        && settings.value("maxwindowresizedpercentage").toInt() == 70)
+        settings.remove("maxwindowresizedpercentage");
     settings.endGroup();
 
     const auto bindings = [](QKeySequence::StandardKey key) {

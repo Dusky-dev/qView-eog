@@ -24,9 +24,10 @@ constexpr qreal defaultStepMultiplier = 1.05;
 // Each step changes the shown percentage by at least this much (eog: zoom + 0.01).
 constexpr qreal minimumVisibleStep = 0.01;
 
-// The fitted view uses this fraction of the window on its limiting side, leaving a small
-// border on first display. Zooming in can still fill the window edge to edge.
-constexpr qreal fitMargin = 0.95;
+// Fraction of the view the fitted image may use on its limiting side. eog's fit has no
+// margin (zoom_fit_scale in zoom.c), so this is 1.0. The small border eog shows on first
+// display comes from its window size instead: see eogWindowSlack in mainwindow.cpp.
+constexpr qreal fitMargin = 1.0;
 
 // Below this difference two zoom levels are treated as equal (eog's DOUBLE_EQUAL).
 constexpr qreal epsilon = 1e-6;

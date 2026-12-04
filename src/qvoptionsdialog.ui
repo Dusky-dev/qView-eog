@@ -233,7 +233,7 @@
              <number>5</number>
             </property>
             <property name="value">
-             <number>20</number>
+             <number>0</number>
             </property>
            </widget>
           </item>
@@ -265,7 +265,7 @@
              <number>5</number>
             </property>
             <property name="value">
-             <number>70</number>
+             <number>85</number>
             </property>
            </widget>
           </item>

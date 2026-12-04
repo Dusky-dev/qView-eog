@@ -11,6 +11,7 @@
 #include "mainwindow.h"
 #include <QDrag>
 #include <QSettings>
+#include <QScreen>
 #include "settingsmanager.h"
 #include "zoommath.h"
 
@@ -41,6 +42,7 @@ private slots:
     void dragOutStartsWithUrlOnly();
     void noDragOutWhenMovable();
     void mainWindowFirstDisplay();
+    void fittedImageIsNeverMovable();
     void mainWindowDoubleClickAndMiddleButton();
     void migratesOnlyUpstreamDefaults();
     void noDuplicateDefaultShortcuts();
@@ -120,14 +122,17 @@ void ViewBehaviourTests::largeImageFitsWithBorder()
 {
     QVERIFY(load(largePath));
     QVERIFY(view->isFitted());
-    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 0.95 * view->viewport()->width() / 4000.0));
-    // A small gap on the limiting side (left and right), centred.
+    // Like eog's fit: no margin, so the limiting side (width) touches both edges...
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(),
+                          QVZoom::fitMargin * view->viewport()->width() / 4000.0));
     const QRectF rect = imageRectInViewport();
-    const qreal gap = view->viewport()->width() * 0.025;
-    QVERIFY2(qAbs(rect.left() - gap) <= 1.0
-                     && qAbs(view->viewport()->width() - rect.right() - gap) <= 1.0,
+    QVERIFY2(qAbs(rect.left()) <= 1.0 && qAbs(view->viewport()->width() - rect.right()) <= 1.0,
              qPrintable(QString("left %1 right %2").arg(rect.left()).arg(rect.right())));
-    // Zooming in can fill the window edge to edge (two 5% steps pass 100% of the width).
+    // ...and the other axis is centred.
+    QVERIFY(qAbs(rect.center().y() - QRectF(view->viewport()->rect()).center().y()) <= 1.0);
+    // ...and it is not pannable, so a left drag drags the file out.
+    QVERIFY(!view->isImageMovable());
+    // Zooming in fills the window edge to edge.
     view->zoomIn();
     view->zoomIn();
     const QRectF zoomed = imageRectInViewport();
@@ -356,7 +361,9 @@ void ViewBehaviourTests::noDragOutWhenMovable()
 
 void ViewBehaviourTests::mainWindowFirstDisplay()
 {
-    // Through the real window: window sized to the image, border visible, image centred.
+    // Through the real launch path (window sized to the first image), as eog 45.3 measured:
+    // an image that fits on screen opens at 100% in a view 10 px larger than the image, so it
+    // has a 5 px border on every side; a larger image is scaled to fit the window.
     QString mediumPath = dir.filePath("medium.png");
     QImage medium(600, 400, QImage::Format_RGB32);
     medium.fill(Qt::white);
@@ -364,6 +371,7 @@ void ViewBehaviourTests::mainWindowFirstDisplay()
 
     for (const QString &path : { mediumPath, largePath }) {
         MainWindow window;
+        window.setJustLaunchedWithImage(true);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto *windowView = window.findChild<QVGraphicsView *>();
@@ -378,17 +386,51 @@ void ViewBehaviourTests::mainWindowFirstDisplay()
                         .filePath("first_display_" + QFileInfo(path).baseName() + ".png");
         window.grab().save(shot);
         qInfo().noquote() << "screenshot" << shot << "zoom" << windowView->getZoomLevel()
-                          << "viewport" << windowView->viewport()->size();
+                          << "viewport" << windowView->viewport()->size() << "screen"
+                          << window.screen()->size();
 
         QVERIFY(windowView->isFitted());
+        QVERIFY(!windowView->isImageMovable());
         const QRectF rect =
                 windowView->viewportTransform().mapRect(windowView->scene()->itemsBoundingRect());
         const QRectF viewport = windowView->viewport()->rect();
-        // A visible border on every side, and centred.
-        QVERIFY(rect.left() >= 1 && rect.top() >= 1 && rect.right() <= viewport.right() - 1
-                && rect.bottom() <= viewport.bottom() - 1);
         QVERIFY(qAbs(rect.center().x() - viewport.center().x()) <= 1.0);
+        QVERIFY(qAbs(rect.center().y() - viewport.center().y()) <= 1.0);
+        const QSize screen = window.screen()->size();
+        const bool fitsOnScreen = 610 <= screen.width() * 0.85 && 410 <= screen.height() * 0.85;
+        if (path == mediumPath && fitsOnScreen) {
+            QCOMPARE(windowView->getZoomLevel(), 1.0);
+            QCOMPARE(windowView->viewport()->size(), QSize(610, 410));
+            QVERIFY(qAbs(rect.left() - 5) <= 0.5 && qAbs(rect.top() - 5) <= 0.5);
+        } else if (path == largePath) {
+            // Within 85% of the screen, touching the view on its limiting side.
+            // (eog's 360x350 minimum wins on a very small screen, as in eog.)
+            QVERIFY(window.width() <= qMax(screen.width() * 0.85, 360.0) + 1
+                    && window.height() <= qMax(screen.height() * 0.85, 350.0) + 1);
+            QVERIFY(qAbs(rect.width() - viewport.width()) <= 1.0
+                    || qAbs(rect.height() - viewport.height()) <= 1.0);
+        }
         window.close();
+    }
+}
+
+void ViewBehaviourTests::fittedImageIsNeverMovable()
+{
+    // With no fit margin the image touches the view on one axis: rounding there must not
+    // make it pannable, at odd sizes and after the delayed smooth rescale.
+    const QList<QSize> viewSizes = { { 1001, 777 }, { 999, 601 }, { 641, 479 }, { 333, 1001 } };
+    for (const QString &path : { largePath, smallPath }) {
+        QVERIFY(load(path));
+        for (const QSize &size : viewSizes) {
+            view->resize(size);
+            QTest::qWait(120);
+            QVERIFY(view->isFitted());
+            QVERIFY2(!view->isImageMovable(),
+                     qPrintable(QString("%1 movable at %2x%3")
+                                        .arg(QFileInfo(path).fileName())
+                                        .arg(size.width())
+                                        .arg(size.height())));
+        }
     }
 }
 
@@ -477,8 +519,9 @@ static void verifyFittedAndCentred(QVGraphicsView *view)
     QVERIFY(view->isFitted());
     const QRectF rect = view->viewportTransform().mapRect(view->scene()->itemsBoundingRect());
     const QRectF viewport = view->viewport()->rect();
-    QVERIFY2(rect.left() >= 0.5 && rect.top() >= 0.5 && rect.right() <= viewport.right() + 0.5
-                     && rect.bottom() <= viewport.bottom() + 0.5,
+    // Inside the view (it may touch the edges on its limiting side: eog's fit has no margin).
+    QVERIFY2(rect.left() >= -0.5 && rect.top() >= -0.5 && rect.right() <= viewport.right() + 1.5
+                     && rect.bottom() <= viewport.bottom() + 1.5,
              qPrintable(QString("image %1,%2 %3x%4")
                                 .arg(rect.left())
                                 .arg(rect.top())
@@ -497,7 +540,8 @@ void ViewBehaviourTests::rotatedImageStaysFitted()
     QCOMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(3000, 4000));
     verifyFittedAndCentred(view);
     // Now height limits: 95% of 800 / 4000.
-    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 0.95 * view->viewport()->height() / 4000.0));
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(),
+                          QVZoom::fitMargin * view->viewport()->height() / 4000.0));
     QVERIFY(view->getZoomLevel() < before);
 }
 
