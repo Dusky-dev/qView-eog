@@ -4,6 +4,7 @@
 #include "qvinfodialog.h"
 #include "qvimagecore.h"
 #include "qvgraphicsview.h"
+#include "qvzoombar.h"
 #include "openwith.h"
 
 #include <QMainWindow>
@@ -148,6 +149,12 @@ public slots:
 
     void disableActions();
 
+    QVZoomBar *zoomBar() const { return zoomBarWidget; }
+
+    // No menu for the toolbar area: it would offer to hide the bar, and with the menu bar
+    // off by default nothing could bring it back.
+    QMenu *createPopupMenu() override { return nullptr; }
+
 protected:
     bool event(QEvent *event) override;
 
@@ -174,6 +181,7 @@ protected slots:
 private:
     Ui::MainWindow *ui;
     QVGraphicsView *graphicsView;
+    QVZoomBar *zoomBarWidget;
 
     QMenu *contextMenu;
     QMenu *virtualMenu;

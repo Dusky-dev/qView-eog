@@ -5,6 +5,7 @@
 
 class QLineEdit;
 class QMenu;
+class QToolButton;
 class QVGraphicsView;
 
 // The slim bar under the title bar: eog's header-bar controls (zoom entry, fullscreen, gear
@@ -34,6 +35,8 @@ protected:
 private:
     QVGraphicsView *view;
     QLineEdit *field = nullptr;
+    QToolButton *zoomIn = nullptr;
+    QToolButton *zoomOut = nullptr;
     QMenu *levelMenu = nullptr;
     QMenu *menu = nullptr;
 };

@@ -10,6 +10,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QToolButton>
 
 namespace {
@@ -27,12 +28,24 @@ QToolButton *makeButton(QWidget *parent, const QString &name, const QString &ico
     button->setFocusPolicy(Qt::NoFocus);
     button->setAutoRaise(true);
     button->setToolTip(toolTip);
-    const QIcon icon = QIcon::fromTheme(iconName);
+    // eog's symbolic icon first, then the plain one.
+    const QIcon icon = QIcon::fromTheme(iconName + "-symbolic", QIcon::fromTheme(iconName));
     if (icon.isNull())
         button->setText(fallbackText);
     else
         button->setIcon(icon);
     return button;
+}
+// A plain down chevron, like go-down-symbolic, for platforms without an icon theme.
+QIcon chevronIcon(const QColor &color)
+{
+    QPixmap pixmap(16, 16);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPolyline(QPolygonF({ QPointF(4, 6), QPointF(8, 10), QPointF(12, 6) }));
+    return QIcon(pixmap);
 }
 } // namespace
 
@@ -77,11 +90,13 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     connect(levelMenu, &QMenu::aboutToShow, this,
             [this, bestFit]() { bestFit->setChecked(this->view->isFitted()); });
 
-    QIcon dropIcon = QIcon::fromTheme("go-down");
-    auto *dropAction =
-            field->addAction(dropIcon.isNull() ? QIcon() : dropIcon, QLineEdit::TrailingPosition);
-    if (dropIcon.isNull())
-        dropAction->setText(QString::fromUtf8("▾"));
+    // eog's entry has go-down-symbolic as its secondary icon; without an icon theme, the
+    // style's own down arrow.
+    const QIcon dropIcon = QIcon::fromTheme(
+            "go-down-symbolic",
+            QIcon::fromTheme("go-down", chevronIcon(field->palette().color(QPalette::Text))));
+    auto *dropAction = field->addAction(dropIcon, QLineEdit::TrailingPosition);
+    dropAction->setObjectName("zoomMenuAction");
     connect(dropAction, &QAction::triggered, this,
             [this]() { levelMenu->popup(field->mapToGlobal(QPoint(0, field->height()))); });
 
@@ -123,24 +138,25 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     menu->addSeparator();
     actionManager.addCloneOfAction(menu, "options");
     actionManager.addCloneOfAction(menu, "about");
+    // The window holds every action's shortcut already; copies here would clash with them
+    // (Qt then fires neither), as MainWindow avoids for its menu bar.
+    for (QAction *action : ActionManager::getAllNestedActions(menu->actions()))
+        action->setShortcutContext(Qt::WidgetShortcut);
     connect(menu, &QMenu::triggered, this, &QVZoomBar::menuActionTriggered);
 
     auto *gearButton =
             makeButton(this, "gearButton", "open-menu", QString::fromUtf8("⋮"), tr("Menu"));
-    gearButton->setMenu(menu);
-    gearButton->setPopupMode(QToolButton::InstantPopup);
+    // Pop the menu up on click rather than with setMenu, which draws a menu arrow eog lacks.
+    connect(gearButton, &QToolButton::clicked, this, [this, gearButton]() {
+        const QPoint corner =
+                gearButton->mapToGlobal(QPoint(gearButton->width(), gearButton->height()));
+        menu->popup(corner - QPoint(menu->sizeHint().width(), 0));
+    });
     addWidget(gearButton);
 
-    const auto updateEnabled = [this, zoomOutButton, zoomInButton]() {
-        const bool loaded = this->view->getCurrentFileDetails().isPixmapLoaded;
-        zoomOutButton->setEnabled(loaded);
-        zoomInButton->setEnabled(loaded);
-        field->setEnabled(loaded);
-        if (loaded)
-            setZoomLevel(this->view->getZoomLevel());
-        else
-            field->clear();
-    };
+    zoomOut = zoomOutButton;
+    zoomIn = zoomInButton;
+    const auto updateEnabled = [this]() { setZoomLevel(this->view->getZoomLevel()); };
     connect(view, &QVGraphicsView::fileChanged, this, updateEnabled);
     connect(view, &QVGraphicsView::zoomLevelChanged, this, &QVZoomBar::setZoomLevel);
     updateEnabled();
@@ -154,15 +170,29 @@ QVZoomBar::~QVZoomBar()
 
 void QVZoomBar::setZoomLevel(qreal level)
 {
-    if (!view->getCurrentFileDetails().isPixmapLoaded) {
+    const auto &details = view->getCurrentFileDetails();
+    // As eog's view_zoom_changed_cb: zoom in is off at the maximum, zoom out at the minimum;
+    // the entry is off only when both are (eog_zoom_entry_update_sensitivity).
+    const bool loaded = details.isPixmapLoaded;
+    zoomIn->setEnabled(loaded && level < QVZoom::maxZoom - QVZoom::epsilon);
+    zoomOut->setEnabled(
+            loaded && level > QVZoom::minimumZoomFor(details.loadedPixmapSize) + QVZoom::epsilon);
+    field->setEnabled(zoomIn->isEnabled() || zoomOut->isEnabled());
+    if (loaded)
+        field->setText(QVZoom::formatPercent(level));
+    else
         field->clear();
-        return;
-    }
-    field->setText(QVZoom::formatPercent(level));
 }
 
 bool QVZoomBar::eventFilter(QObject *watched, QEvent *event)
 {
+    // While typing, Escape belongs to the field, not to the window's Escape shortcut.
+    if (watched == field && event->type() == QEvent::ShortcutOverride
+        && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape
+        && static_cast<QKeyEvent *>(event)->modifiers() == Qt::NoModifier) {
+        event->accept();
+        return true;
+    }
     if (watched == field && event->type() == QEvent::KeyPress
         && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
         setZoomLevel(view->getZoomLevel());

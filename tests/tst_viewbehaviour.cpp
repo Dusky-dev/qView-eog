@@ -16,6 +16,7 @@
 #include "settingsmanager.h"
 #include "zoommath.h"
 #include "qvzoombar.h"
+#include "qvinfodialog.h"
 #include <QLineEdit>
 #include <QMenu>
 #include <QToolButton>
@@ -70,6 +71,9 @@ private slots:
     void zoomSignalOnLoadAndClose();
     void zoomBarControls();
     void zoomBarWithoutImage();
+    void zoomBarLimitsLikeEog();
+    void mainWindowZoomBar();
+    void mainWindowZoomBarKeys();
 
 private:
     bool load(const QString &path);
@@ -1232,6 +1236,11 @@ void ViewBehaviourTests::zoomBarControls()
         QVERIFY(!button->icon().isNull() || !button->text().isEmpty());
     }
     QCOMPARE(field->focusPolicy(), Qt::ClickFocus);
+    // The ▾ that opens the level menu is drawn even without an icon theme.
+    auto *dropAction = field->findChild<QAction *>("zoomMenuAction");
+    QVERIFY(dropAction && !dropAction->icon().isNull());
+    // The ⋮ button draws no menu arrow (eog's has none).
+    QCOMPARE(bar.findChild<QToolButton *>("gearButton")->menu(), nullptr);
     QVERIFY(!bar.isMovable());
     QVERIFY(!bar.isFloatable());
     QVERIFY(!bar.toggleViewAction()->isVisible());
@@ -1253,6 +1262,179 @@ void ViewBehaviourTests::zoomBarWithoutImage()
     view->closeImage();
     QVERIFY(!bar.zoomField()->isEnabled());
     QVERIFY(bar.zoomField()->text().isEmpty());
+}
+
+void ViewBehaviourTests::zoomBarLimitsLikeEog()
+{
+    // eog's view_zoom_changed_cb: zoom in is off at the maximum, zoom out at the minimum.
+    QVERIFY(load(smallPath));
+    QVZoomBar bar(view, nullptr);
+    auto *zoomIn = bar.findChild<QToolButton *>("zoomInButton");
+    auto *zoomOut = bar.findChild<QToolButton *>("zoomOutButton");
+    view->setZoomLevel(QVZoom::maxZoom);
+    QVERIFY(!zoomIn->isEnabled());
+    QVERIFY(zoomOut->isEnabled());
+    view->setZoomLevel(0.001); // clamped to the image's minimum
+    QVERIFY(zoomIn->isEnabled());
+    QVERIFY(!zoomOut->isEnabled());
+    view->setZoomLevel(1.0);
+    QVERIFY(zoomIn->isEnabled() && zoomOut->isEnabled());
+    QVERIFY(bar.zoomField()->isEnabled());
+}
+
+// A main window, shown and active, with `path` open. Returns nullptr if the platform cannot
+// make the window active (shortcuts then cannot fire).
+static QVGraphicsView *openInActiveWindow(MainWindow &window, const QString &path)
+{
+    window.show();
+    if (!QTest::qWaitForWindowExposed(&window))
+        return nullptr;
+    window.activateWindow();
+    if (!QTest::qWaitForWindowActive(&window))
+        return nullptr;
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(path);
+    if (spy.isEmpty() && !spy.wait(10000))
+        return nullptr;
+    return windowView;
+}
+
+void ViewBehaviourTests::mainWindowZoomBar()
+{
+    MainWindow window;
+    // On the stack here, and closed mid-test: don't let close delete it.
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    auto *bar = window.findChild<QVZoomBar *>();
+    QVERIFY(bar);
+    QCOMPARE(window.toolBarArea(bar), Qt::TopToolBarArea);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(bar->isVisible());
+
+    // With nothing open the ⋮ entries that need an image are off; after a load they are on.
+    const auto entry = [bar](const QString &key) -> QAction * {
+        for (QAction *action : bar->gearMenu()->actions()) {
+            const QString actionKey = action->menu()
+                    ? action->menu()->menuAction()->data().toString()
+                    : action->data().toStringList().value(0);
+            if (actionKey == key)
+                return action;
+        }
+        return nullptr;
+    };
+    window.disableActions();
+    QVERIFY(!entry("showfileinfo")->isEnabled());
+    QVERIFY(!entry("openwith")->isEnabled());
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(largePath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QTRY_VERIFY(entry("showfileinfo")->isEnabled());
+    QVERIFY(entry("openwith")->isEnabled());
+    QCOMPARE(bar->zoomField()->text(), QVZoom::formatPercent(windowView->getZoomLevel()));
+
+    // Choosing an entry acts on this window.
+    entry("showfileinfo")->trigger();
+    QTRY_VERIFY(window.findChild<QVInfoDialog *>()->isVisible());
+    window.findChild<QVInfoDialog *>()->close();
+
+    // The ▾ list acts on this window's image.
+    for (QAction *action : bar->zoomMenu()->actions())
+        if (action->text() == "50%")
+            action->trigger();
+    QCOMPARE(windowView->getZoomLevel(), 0.5);
+    QCOMPARE(bar->zoomField()->text(), QString("50%"));
+
+    // No menu offers to hide the bar.
+    QVERIFY(window.createPopupMenu() == nullptr);
+    QCOMPARE(bar->contextMenuPolicy(), Qt::PreventContextMenu);
+
+    // Fullscreen hides the bar; leaving shows it again.
+    bar->findChild<QToolButton *>("fullscreenButton")->click();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(!bar->isVisible());
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(bar->isVisible());
+
+    // A second window's bar keeps working after the first closes.
+    auto *second = new MainWindow;
+    second->show();
+    QVERIFY(QTest::qWaitForWindowExposed(second));
+    QSignalSpy secondSpy(second->findChild<QVGraphicsView *>(), &QVGraphicsView::fileChanged);
+    second->openFile(smallPath);
+    QVERIFY(!secondSpy.isEmpty() || secondSpy.wait(10000));
+    window.close();
+    QTest::qWait(50);
+    auto *secondBar = second->findChild<QVZoomBar *>();
+    QAction *info = nullptr;
+    for (QAction *action : secondBar->gearMenu()->actions())
+        if (action->data().toStringList().value(0) == "showfileinfo")
+            info = action;
+    QVERIFY(info && info->isEnabled());
+    info->trigger();
+    QTRY_VERIFY(second->findChild<QVInfoDialog *>()->isVisible());
+    second->close();
+}
+
+void ViewBehaviourTests::mainWindowZoomBarKeys()
+{
+    MainWindow window;
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, largePath);
+    if (!windowView)
+        QSKIP("The window could not be made active on this platform");
+    auto *bar = window.findChild<QVZoomBar *>();
+    QLineEdit *field = bar->zoomField();
+
+    // The window's own keys still work with the bar there (no clash with the ⋮ clones).
+    QTest::keyClick(&window, Qt::Key_I);
+    QTRY_VERIFY(window.findChild<QVInfoDialog *>()->isVisible());
+    window.findChild<QVInfoDialog *>()->close();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+
+    // Click the field: it takes focus. Type a zoom, Enter: applied, focus back, F works.
+    QTest::mouseClick(field, Qt::LeftButton);
+    QTRY_VERIFY(field->hasFocus());
+    field->selectAll();
+    QTest::keyClicks(field, "150");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(windowView->getZoomLevel(), 1.5);
+    QVERIFY(!field->hasFocus());
+    QVERIFY(!windowView->isFitted());
+    QTest::keyClick(&window, Qt::Key_F); // F reaches the window: the image is fitted
+    QVERIFY(windowView->isFitted());
+
+    // While typing, Escape and the arrow keys belong to the field, not the window.
+    const qreal before = windowView->getZoomLevel();
+    const QString beforeFile = windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    QTest::mouseClick(field, Qt::LeftButton);
+    QTRY_VERIFY(field->hasFocus());
+    field->selectAll();
+    QTest::keyClicks(field, "37");
+    const QSize beforeSize = windowView->getCurrentFileDetails().loadedPixmapSize;
+    for (const Qt::Key key : { Qt::Key_Up, Qt::Key_Left, Qt::Key_Right, Qt::Key_Down })
+        QTest::keyClick(QApplication::focusWidget(), key);
+    QTest::qWait(300);
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.absoluteFilePath(), beforeFile);
+    // Up and Down rotate in qView: a rotated 4000 x 3000 image would be 3000 x 4000.
+    QCOMPARE(windowView->getCurrentFileDetails().loadedPixmapSize, beforeSize);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QCOMPARE(field->text(), QVZoom::formatPercent(before));
+    QCOMPARE(windowView->getZoomLevel(), before);
+    QVERIFY(!field->hasFocus());
+
+    // Clicking the image leaves the field and puts the value back.
+    QTest::mouseClick(field, Qt::LeftButton);
+    QTRY_VERIFY(field->hasFocus());
+    field->selectAll();
+    QTest::keyClicks(field, "37");
+    windowView->setFocus(Qt::MouseFocusReason);
+    QTRY_COMPARE(field->text(), QVZoom::formatPercent(before));
 }
 
 int main(int argc, char *argv[])

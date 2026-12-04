@@ -54,6 +54,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     graphicsView = new QVGraphicsView(this);
     centralWidget()->layout()->addWidget(graphicsView);
 
+    // eog's header-bar controls, in a slim bar under the native title bar.
+    zoomBarWidget = new QVZoomBar(graphicsView, this);
+    addToolBar(Qt::TopToolBarArea, zoomBarWidget);
+    connect(zoomBarWidget, &QVZoomBar::fullscreenRequested, this, &MainWindow::toggleFullScreen);
+    connect(zoomBarWidget, &QVZoomBar::menuActionTriggered, this,
+            [this](QAction *action) { ActionManager::actionTriggered(action, this); });
+
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
 
@@ -230,6 +237,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     qvApp->getActionManager().untrackClonedActions(contextMenu);
     qvApp->getActionManager().untrackClonedActions(menuBar());
     qvApp->getActionManager().untrackClonedActions(virtualMenu);
+    qvApp->getActionManager().untrackClonedActions(zoomBarWidget->gearMenu());
 
     QMainWindow::closeEvent(event);
 }
@@ -318,6 +326,8 @@ void MainWindow::fullscreenChanged()
         fullscreenAction->setIcon(isFullscreen ? QIcon::fromTheme("view-restore")
                                                : QIcon::fromTheme("view-fullscreen"));
     }
+    // Like eog's header bar, the bar is not part of the fullscreen view.
+    zoomBarWidget->setVisible(!isFullscreen);
     ui->fullscreenLabel->setVisible(
             isFullscreen
             && qvApp->getSettingsManager().getBool(SettingsManager::Setting::FullScreenDetails));
@@ -593,6 +603,8 @@ void MainWindow::setWindowSize()
 
     if (menuBar()->isVisible())
         extraWidgetsSize.rheight() += menuBar()->height();
+    if (!zoomBarWidget->isHidden())
+        extraWidgetsSize.rheight() += zoomBarWidget->sizeHint().height();
 
     const int titlebarOverlap = getTitlebarOverlap();
     if (titlebarOverlap != 0)
