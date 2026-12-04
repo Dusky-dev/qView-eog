@@ -21,7 +21,8 @@
 #include <QMenu>
 #include <QToolButton>
 
-static const QString fakeViewerName = QStringLiteral("qeog test viewer");
+// Sorts first: the Open With menus show only 10 apps.
+static const QString fakeViewerName = QStringLiteral("0 qeog test viewer");
 
 class ViewBehaviourTests : public QObject
 {
