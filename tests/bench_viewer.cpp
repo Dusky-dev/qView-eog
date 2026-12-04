@@ -15,6 +15,7 @@
 
 #include "qvapplication.h"
 #include "qvgraphicsview.h"
+#include "qvzoombar.h"
 
 namespace {
 
@@ -63,6 +64,7 @@ private slots:
     void initTestCase();
     void benchFolderNavigation();
     void benchZoomSteps();
+    void benchZoomStepsWithBar();
     void benchLargeImage();
     void cleanupTestCase();
 
@@ -180,6 +182,32 @@ void ViewerBench::benchZoomSteps()
     QTest::qWait(60);
     view->viewport()->repaint();
     report("zoom_settle_incl_50ms_timer", settle.nsecsElapsed() / 1e6, "ms");
+}
+
+// The same steps with the slim bar following the zoom (its field is updated and repainted on
+// every step), to compare with zoom_step_repaint_median.
+void ViewerBench::benchZoomStepsWithBar()
+{
+    double elapsed = 0;
+    QVERIFY(loadAndWait(folderFiles.first(), &elapsed));
+    QVZoomBar bar(view, nullptr);
+    bar.show();
+    QTest::qWait(200);
+
+    const QPoint centre = view->viewport()->rect().center();
+    QVector<double> stepTimes;
+    for (int i = 0; i < 40; i++) {
+        QElapsedTimer timer;
+        timer.start();
+        if (i < 20)
+            view->zoomIn(centre);
+        else
+            view->zoomOut(centre);
+        view->viewport()->repaint();
+        bar.repaint();
+        stepTimes << timer.nsecsElapsed() / 1e6;
+    }
+    report("zoom_step_with_bar_median", median(stepTimes), "ms");
 }
 
 void ViewerBench::benchLargeImage()

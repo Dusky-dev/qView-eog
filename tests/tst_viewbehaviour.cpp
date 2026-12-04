@@ -74,6 +74,7 @@ private slots:
     void zoomBarLimitsLikeEog();
     void mainWindowZoomBar();
     void mainWindowZoomBarKeys();
+    void windowStillOpenAtExit();
 
 private:
     bool load(const QString &path);
@@ -1435,6 +1436,18 @@ void ViewBehaviourTests::mainWindowZoomBarKeys()
     QTest::keyClicks(field, "37");
     windowView->setFocus(Qt::MouseFocusReason);
     QTRY_COMPARE(field->text(), QVZoom::formatPercent(before));
+}
+
+void ViewBehaviourTests::windowStillOpenAtExit()
+{
+    // Quitting with a window open: the window (and its bar) is destroyed while the application
+    // shuts down. The test binary's exit code shows whether that is clean.
+    auto *window = new MainWindow;
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QSignalSpy spy(window->findChild<QVGraphicsView *>(), &QVGraphicsView::fileChanged);
+    window->openFile(smallPath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
 }
 
 int main(int argc, char *argv[])

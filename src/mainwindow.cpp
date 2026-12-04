@@ -71,8 +71,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(graphicsView, &QVGraphicsView::cancelSlideshow, this, &MainWindow::cancelSlideshow);
     connect(graphicsView, &QVGraphicsView::currentFileRemoved, this,
             &MainWindow::currentFileRemoved);
-    connect(graphicsView, &QVGraphicsView::folderListChanged, this,
-            &MainWindow::updateWindowTitle);
+    connect(graphicsView, &QVGraphicsView::folderListChanged, this, &MainWindow::updateWindowTitle);
 
     // Initialize escape shortcut
     escShortcut = new QShortcut(Qt::Key_Escape, this);
@@ -929,8 +928,7 @@ void MainWindow::currentFileRemoved()
     const auto &details = getCurrentFileDetails();
     const bool wasLast = details.loadedIndexInFolder >= details.folderFileInfoList.size() - 1;
     graphicsView->closeImage();
-    if (wasLast
-        && qvApp->getSettingsManager().getInt(SettingsManager::Setting::AfterDelete) > 1)
+    if (wasLast && qvApp->getSettingsManager().getInt(SettingsManager::Setting::AfterDelete) > 1)
         previousFile();
     else
         goToFileAfterRemoval();

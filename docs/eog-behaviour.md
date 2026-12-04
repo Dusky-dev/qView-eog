@@ -140,6 +140,7 @@ No row is slower beyond run-to-run noise.
 | Fullscreen | small images are enlarged in fullscreen and refit on leaving it | `MainWindow::fullscreenChanged` |
 | Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
 | Settings | saved values equal to upstream's old defaults are dropped once (a step counter, `eogmigration`), so existing users get the new defaults; values they chose are kept | `SettingsManager::migrateFromUpstreamDefaults` |
+| Slim bar | eog's header-bar controls in a bar under the window manager's title bar: zoom out, the zoom level (type a value such as `150` or `150%` and press Enter; Escape or leaving the field puts the current value back), a ▾ menu with Best fit and eog's levels 33% to 2000%, zoom in, fullscreen, and a ⋮ menu in eog's order (Open, Open With, Image Properties, Slideshow, Preferences, About). Zoom in is off at 2000% and zoom out at the smallest zoom, as eog. No file name (the title bar shows it). Native style, no colours of its own; hidden in fullscreen; counted in the first-display size, so the 26/27 px border stays | `QVZoomBar`, `QVGraphicsView::zoomLevelChanged`, `QVZoom::formatPercent`/`parsePercent` |
 
 ## Checked headless (xvfb and offscreen)
 
@@ -172,6 +173,21 @@ No row is slower beyond run-to-run noise.
   do not reach the window's shortcuts there. The keys work on the user's KDE Wayland desktop.
 - Rotated, mirrored and flipped, animated GIF and SVG images; the whole behaviour suite
   also passes with `QT_SCALE_FACTOR=2`.
+- Slim bar: the field follows wheel, keys, buttons, fit, refit on resize, a new file,
+  rotation and closing the image; typing a value, Escape and focus-out; the menus; limits at
+  2000% and at the smallest zoom; nothing enabled with no image. `I` reaches the window with
+  the bar's menu copies present; after a value is typed, `F` reaches the window and Escape
+  in the field only restores the value (xcb and offscreen). Right-click on the bar offers
+  no menu; fullscreen hides it; closing one of two windows leaves the other's ⋮ menu working;
+  quitting with a window open exits cleanly. Real binary under Xvfb at 2560x1440: a 725 x 656
+  image opens at 777 x 741 (the window without the bar is 777 x 710; the bar is 31 px).
+- Under headless Weston the suite needs `QT_IM_MODULE=compose` (without it Qt's Wayland text
+  input crashes when a test types into the field); `mainWindowZoomBarKeys` fails there the
+  same way as `mainWindowEogKeys` (key clicks do not reach shortcuts on headless Weston).
+- Bench with the bar, three interleaved runs against the previous head: zoom repaint
+  1.08–1.33 ms against 1.10–1.36 ms; a zoom step in a whole window with the bar (new
+  `zoom_step_with_bar_median`) 1.31–1.51 ms; peak memory 1151.6 against 1143.9 MiB, where
+  the new run also builds a whole window for the bar bench. Every other row within noise.
 - No two default shortcuts share a key.
 - Builds and tests pass on Qt 6.4 and Qt 5.15; clang-tidy is clean on changed files; no new
   clang-format violations (upstream already has some with clang-format 18).
@@ -182,6 +198,8 @@ No row is slower beyond run-to-run noise.
 - How zooming and panning feel on a real screen, and a side-by-side with eog.
 - macOS (titlebar overlay offsets) and Windows; real high-DPI screens.
 - Pinch and native zoom gestures (they go through the same clamped `zoom()`).
+- The slim bar on KDE Plasma (Breeze): whether it blends into the title bar, and its icons.
+  macOS and Windows: not checked at all.
 
 ## Differences from eog that remain
 
@@ -204,6 +222,18 @@ No row is slower beyond run-to-run noise.
   looping is on); only removals from outside use eog's "new last file" rule.
 - eog's list uses its own image MIME list and skips names that start with a dot; the folder
   watch uses qView's existing file filter and its "skip hidden files" setting.
+
+- The slim bar has no Save, Save As, Print, Set as Wallpaper, Show Presenter, the Show
+  submenu or Keyboard Shortcuts: qView has no such actions (its shortcuts are in its
+  Preferences).
+- eog's header bar is the title bar itself, with the window buttons in it; qeog keeps the
+  window manager's title bar and puts the controls in a bar under it.
+- In fullscreen eog shows a toolbar of its own when the pointer reaches the top; qeog hides
+  the bar in fullscreen.
+- eog's header bar also shows the file name; the user asked to leave it out (the title bar
+  shows it).
+- Not yet ported: eog's previous/next and rotate buttons over the image (with a setting to
+  hide them), eog's settings and layout, and the Properties sidebar.
 
 ## Open questions
 
