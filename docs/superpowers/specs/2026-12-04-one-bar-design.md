@@ -63,10 +63,15 @@ For the window edge, the user picked approach 2's look: shadow plus 1 px outline
 corners.
 
 ## Decided
-- **Default on Linux.** The one bar replaces KWin's title bar by default. A setting brings
-  back the native title bar with the slim bar under it (the current layout). Proposed in the
-  conversation, not objected to.
-- **Bar contents, left to right:** − / field ▾ / +, the file name (centred in the space left,
+Decided by the user: one bar replacing KWin's title bar; approach 2 with shadow and outline;
+Vesktop's behaviour (KWin moves, snaps, maximises, opens its window menu). Marked "(my call)"
+below: proposals the user hasn't confirmed; this document is where they confirm them.
+
+- **Default on Linux (my call).** The one bar replaces the title bar by default on every Linux
+  desktop, though only KWin has been tried (others get no shadow; the window still works). A
+  setting (my call) brings back the native title bar with the slim bar under it.
+- **Bar contents, left to right (the file name back in: my call; the user left it out while
+  KWin's title bar showed it):** − / field ▾ / +, the file name (centred in the space left,
   shortened with "…" when it doesn't fit), fullscreen, ⋮, a separator, minimise, maximise
   (restore icon while maximised), close. Tooltips as eog's where eog has them.
 - **Mouse on the bar's empty space** (the title included): left-drag past the drag distance
@@ -78,9 +83,10 @@ corners.
   `_GTK_SHOW_WINDOW_MENU` to the root window with the click's position in device pixels, as
   GTK does. Anything else (Qt 5 or Qt < 6.5 on Wayland, a build without the Wayland pieces):
   no menu; Alt+F3 still opens KWin's.
-- **Resizing:** thin grip strips along the edges and corners of the frameless window (not an
-  application-wide event filter, which sees every mouse event in the app and can leave a
-  cursor stuck when the pointer leaves). Each strip sets its own resize cursor and starts
+- **Resizing (my call; the user tried an application-wide filter in the spikes and it worked):**
+  thin grip strips along the edges and corners of the frameless window (not an
+  application-wide event filter, which sees every mouse event in the app; a cursor left stuck
+  when the pointer leaves is a guess, never observed). Each strip sets its own resize cursor and starts
   `startSystemResize` on press. Off while maximised or fullscreen.
 - **Shadow and outline:** `KWindowShadow` with tiles drawn by qeog (a soft fall-off from the
   edge; round 2 used a 24 px radius, strongest alpha 110, which the user called right). A 1 px
@@ -88,17 +94,28 @@ corners.
   darker on a light one. Neither shown while maximised or fullscreen.
 - **Minimum width:** the sum of the bar's controls plus a small minimum for the title; the
   window can't be shrunk past it, so the buttons never hide (user's round 1 finding).
-- **First-open size:** when qeog is started with an image, the window is shown only once that
-  image's size is known, already at eog's size. Cause (reproduced here under KWin 5.27 with
+- **First-open size (my call):** a window opened for an image with "resize" set is shown only
+  once that image has loaded (or failed to), already at eog's size. Applies to both layouts and
+  all platforms, as eog does. The window then appears after the load: about 90 ms for a
+  4000 x 3000 JPEG, about 1.2 s for a 12000 x 9000 PNG (bench `first_load` and `load` rows);
+  today the size pre-read fails for PNGs ("QImageReader::size gave an invalid size"), so
+  "size known" means "loaded". No timer: showing at 640 x 480 and resizing later is the very
+  sequence that snaps back. Tried here as an uncommitted change under KWin 5.27 (Qt 6.4): the
+  window's first configure is 777 x 741 at 100%, in both layouts. Cause (reproduced here under KWin 5.27 with
   `WAYLAND_DEBUG`): qeog shows the window at 640 x 480 before the image has loaded; KWin's
   first configure is empty, qeog then resizes itself, and KWin's next configure (on
   activation) still names 640 x 480, which Qt obeys. The native-frame path only escapes
   because its decoration handshake delays the first configure until after the load. eog
   also sizes its window before presenting it (`eog-window.c` 1412-1418,
-  `eog_application_show_window`). A launch whose first image fails to load still shows the
-  window (with its error) without waiting forever.
+  `eog_application_show_window`). A failed first load shows the window with its error (the load
+  error also emits `fileChanged`). Every path that opens an image into a new window with
+  "resize" set follows the same rule (`main.cpp`, `QVApplication::openFile(const QString &,
+  bool)`). `setWindowSize` must not depend on the window being visible: it counts the menu bar
+  with `isVisible()` (false while hidden; use `isHidden()` as the bar does) and finds the
+  screen from `frameGeometry()`, which has no position before the first show.
 - **Fullscreen:** the bar, shadow and outline hide; leaving fullscreen brings them back.
-- **Title:** follows the window title as today (the file name); regular weight, as eog's.
+- **Title (my call):** follows the window title (the file name); regular weight, as eog's (the
+  spikes showed it bold).
 - **Build:** each platform piece is optional and found at configure time, with a status
   line saying what was found: X11 menu (with X11), Wayland menu (Qt 6.5+, wayland-client,
   wayland-protocols, wayland-scanner, `Qt6::GuiPrivate`), shadow (KF6/KF5 WindowSystem). A
@@ -120,16 +137,25 @@ corners.
   obvious one); it takes effect for new windows or at once, whichever is simpler and safe.
 - The window-button icons (`window-minimize`, `window-maximize`, `window-restore`,
   `window-close`, symbolic first) and their text fallbacks.
-- Grip width (round 1 used 5 px inside the window and the user found it fine; the close
-  button must stay easy to hit).
+- Grip width (the spikes used 5 px inside the window; whether the close button stays easy to
+  hit was asked and not answered).
 - Tests: everything reachable offscreen and on xcb (layout and order, minimum width, title
   shortening, the setting switching layouts, grips' edges and cursors, maximise and
   fullscreen hiding the outline, first-open size on xcb and headless Weston, the
-  show-once-sized path including a failed load). Bench against the previous head
-  (zoom-step repaint and load must stay within noise).
+  show-once-sized path including a failed load). The first-open test asserts the size at the
+  window's first show (it fails today on every platform: the window is first shown at
+  640 x 480), not the settled size, which xcb and headless Weston get right even with the bug.
+  The settled size is checked by a scripted run under a local KWin (`kwin_wayland --virtual`;
+  a copy of the binary without its file capability runs in this container) with
+  `WAYLAND_DEBUG=1`, looking for no configure at 640 x 480. Bench against the previous head
+  (zoom-step repaint and load must stay within noise; launch-to-window with the large image).
 
 ## Verification on the user's KDE (can't be done here)
-- First open at eog's size under KWin 6 / Qt 6.12 (the reproduced bug).
+- First open at eog's size under KWin 6 / Qt 6.12 (reproduced and fixed here only under KWin
+  5.27 / Qt 6.4).
+- Resizing from the grips (the spikes used a different mechanism).
+- The X11 window menu: never seen to open (openbox here ignores the request); needs a KDE X11
+  session.
 - The shadow on Qt 6 (KF6) and the Wayland window menu (Qt 6.5+ lines): both compile only
   there; seen working in round 2 as spike code.
 - A screenshot next to eog, and the keys (F, +, −, Escape in the field) once more.
