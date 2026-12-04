@@ -182,5 +182,5 @@ No row is slower beyond run-to-run noise.
 - 100% now means actual pixels, as in eog. The original request described 100% as the
   whole image; the fitted view now shows its real percentage instead.
 - eog's one-point minimum step makes steps larger below about 20%.
-- The fork still uses upstream's settings name, so it shares saved settings with an
-  installed upstream qView (the one-time migration changes that shared file).
+- The fork still uses upstream's settings name internally. It will become its own app
+  (to be renamed later), so sharing a settings file with upstream qView is not a concern.
