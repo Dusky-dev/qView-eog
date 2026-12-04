@@ -130,7 +130,7 @@ No row is slower beyond run-to-run noise.
 | Step | 5% per notch or key, at least one percentage point | `QVZoom::steppedZoom`, `scalefactor` default 5 |
 | Anchor | point under the cursor stays put; smaller-than-view axes are centred; no gaps at edges | `QVGraphicsView::placeImage` |
 | Fit | no margin, as eog's `zoom_fit_scale`; no upscaling in a window; fullscreen upscales | `QVZoom::fitZoom`, `fitInViewMarginless` |
-| First display | window sized like `eog_window_obtain_desired_size`: image + 52 x 54 px (measured from eog 50.4 on KDE Plasma, Wayland), at most 85% of the screen, at least 360x350; an image that fits opens at 100% with a 26 px border left and right and 27 px top and bottom. As in eog, only the window of a launch with an image is sized; opening another file keeps the window size | `MainWindow::setWindowSize` |
+| First display | window sized like `eog_window_obtain_desired_size`: image + 52 x 54 px (measured from eog 50.4 on KDE Plasma, Wayland), at most 85% of the screen, at least 360x350; an image that fits opens at 100% with a 26 px border left and right and 27 px top and bottom. As in eog, only the window of a launch with an image is sized; opening another file keeps the window size. A window opened for an image is shown only once the image has loaded (or failed to), already at that size, as eog presents its window after preparing the image; on KWin a window shown first at 640 x 480 got that size back | `MainWindow::setWindowSize`, `MainWindow::showWhenLoaded` |
 | Resize | fitted stays fitted; zoomed keeps its zoom | `resizeEvent` |
 | Panning | every pan is clamped so no gap opens at an edge; the middle button pans (it used to reset the zoom) | `keepImageInView`, `mousePressEvent` |
 | Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy, move or link; copy by default). In wheel-scrolls mode a left drag always drags out, as eog | `mousePressEvent`, `startDragOut` |
@@ -140,7 +140,8 @@ No row is slower beyond run-to-run noise.
 | Fullscreen | small images are enlarged in fullscreen and refit on leaving it | `MainWindow::fullscreenChanged` |
 | Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
 | Settings | saved values equal to upstream's old defaults are dropped once (a step counter, `eogmigration`), so existing users get the new defaults; values they chose are kept | `SettingsManager::migrateFromUpstreamDefaults` |
-| Slim bar | eog's header-bar controls in a bar under the window manager's title bar: zoom out, the zoom level (type a value such as `150` or `150%` and press Enter; Escape or leaving the field puts the current value back), a ▾ menu with Best fit and eog's levels 33% to 2000%, zoom in, fullscreen, and a ⋮ menu in eog's order (Open, Open With, Image Properties, Slideshow, Preferences, About). Zoom in is off at 2000% and zoom out at the smallest zoom, as eog. No file name (the title bar shows it). Native style, no colours of its own; hidden in fullscreen; counted in the first-display size, so the 26/27 px border stays | `QVZoomBar`, `QVGraphicsView::zoomLevelChanged`, `QVZoom::formatPercent`/`parsePercent` |
+| Slim bar | eog's header-bar controls in a bar under the window manager's title bar: zoom out, the zoom level (type a value such as `150` or `150%` and press Enter; Escape or leaving the field puts the current value back), a ▾ menu with Best fit and eog's levels 33% to 2000%, zoom in, fullscreen, and a ⋮ menu in eog's order (Open, Open With, Image Properties, Slideshow, Preferences, About). Zoom in is off at 2000% and zoom out at the smallest zoom, as eog. No file name (the title bar shows it). Native style, no colours of its own; hidden in fullscreen; counted in the first-display size, so the 26/27 px border stays. Used as it is only with "Use the system title bar" (Options); otherwise it is the one bar below | `QVZoomBar`, `QVGraphicsView::zoomLevelChanged`, `QVZoom::formatPercent`/`parsePercent` |
+| One bar | on Linux the bar is the window's title bar, as eog's header bar: the window is frameless; the bar adds the file name (centred, shortened with "…", whole in the tooltip) and minimise, maximise/restore and close. Dragging the bar's empty space moves the window and a double-click maximises, both done by the window manager (so KWin's snapping and tiling work); a right-click opens the window manager's window menu (X11 `_GTK_SHOW_WINDOW_MENU`; Wayland `xdg_toplevel.show_window_menu`, Qt 6.5 and later). 5 px grips inside the edges resize (16 px corners); a 1 px outline marks the edge; KWin draws a shadow (24 px, from `KWindowShadow`). Grips, outline and shadow go while maximised or fullscreen. The window can't get narrower than the bar's controls plus 60 px of title. Each platform piece is optional at build time (a CMake status line for each): without one, that feature is missing and the window still works. "Use the system title bar" (Options, Linux, new windows) brings back the window manager's title bar with the slim bar under it | `QVWindowFrame`, `QVWindowPlatform`, `QVZoomBar::setWindowControls` |
 
 ## Checked headless (xvfb and offscreen)
 
@@ -193,6 +194,32 @@ No row is slower beyond run-to-run noise.
 - Builds and tests pass on Qt 6.4 and Qt 5.15; clang-tidy is clean on changed files; no new
   clang-format violations (upstream already has some with clang-format 18).
 
+- One bar (Qt 6.4 and 5.15, offscreen and xcb): grips on the edges with the right cursors
+  and corner rule, the outline's 1 px mask, minimum width with the title shortened and every
+  button in the bar, double-click maximising and restoring, maximised and fullscreen hiding
+  grips and outline, the setting (also for "New Window"), and the shadow's tiles. Mutation
+  checks: a plain label for the title, or a minimum width without the spacing, fail the tests.
+- First open: the window is first shown at its final size (both layouts, menu bar on and
+  off), after a missing file, an empty folder and a broken PNG too, and the welcome dialog
+  comes with the window. `tests/check_first_open_kwin.sh` runs the real binary under a
+  private KWin 5.27 (`kwin_wayland --virtual`, Qt 6.4 and Qt 5.15): a 725 x 656 PNG opens at
+  777 x 741 with no configure at 640 x 480 and no decoration request; with the window shown
+  before the load (the old order) it ends at 640 x 480 and the script fails. The Qt 5 build
+  sends KWin its shadow (`org_kde_kwin_shadow`).
+- Real binaries under Xvfb with openbox (Qt 6 and Qt 5): frameless; dragging the title moves
+  the window; a double-click maximises and restores; a corner grip resizes; the fullscreen
+  button and Escape; the narrowest window (343 px) keeps every control and the title;
+  right-click (the menu request; openbox shows none) then `Ctrl+Q`, and the close button,
+  exit 0.
+- Bench of the one bar, three interleaved runs against `bdc4529`: every row within noise
+  (first load 77–91 ms against 78–83 ms, zoom repaint 1.05–1.21 ms against 1.03–1.18 ms,
+  12000 x 9000 PNG load 1.10–1.16 s against 1.08–1.17 s, peak memory the same). Panning a
+  zoomed image in a 1200 x 900 window costs the same with the grips and outline over the view
+  (the view repaints its whole viewport on every pan step either way).
+- Cost of showing the window once its image has loaded (launch to window, Xvfb 2560x1440):
+  a 4000 x 3000 JPEG 190–200 ms (was 65 ms for an empty 640 x 480 window, then the image);
+  a 12000 x 9000 noise PNG (273 MB) 2.4 s (was 60 ms empty, the image at the same 2.4 s).
+
 ## Not verified here (needs a real desktop)
 
 - Dropping the dragged file into another program, and the drag icon's look.
@@ -201,6 +228,10 @@ No row is slower beyond run-to-run noise.
 - Pinch and native zoom gestures (they go through the same clamped `zoom()`).
 - The slim bar on KDE Plasma (Breeze): whether it blends into the title bar, and its icons.
   macOS and Windows: not checked at all.
+- One bar on the user's KDE: first open at eog's size under KWin 6 / Qt 6.12 (fixed here
+  only under KWin 5.27 / Qt 6.4); resizing from the grips; the X11 window menu (openbox
+  ignores the request; needs a KDE X11 session); the Qt 6 shadow (KF6) and the Wayland window
+  menu (Qt 6.5+ lines), which compile only there; a screenshot next to eog; the keys again.
 
 ## Differences from eog that remain
 
@@ -227,16 +258,20 @@ No row is slower beyond run-to-run noise.
 - The slim bar has no Save, Save As, Print, Set as Wallpaper, Show Presenter, the Show
   submenu or Keyboard Shortcuts: qView has no such actions (its shortcuts are in its
   Preferences).
-- eog's header bar is the title bar itself, with the window buttons in it; qeog keeps the
-  window manager's title bar and puts the controls in a bar under it.
+- eog's header bar has rounded top corners and a GTK-drawn shadow; qeog's window is square,
+  with a 1 px outline and KWin's shadow (other window managers draw none).
 - In fullscreen eog shows a toolbar of its own when the pointer reaches the top; qeog hides
   the bar in fullscreen.
-- eog's header bar also shows the file name; the user asked to leave it out (the title bar
-  shows it).
+- The window buttons are qeog's own (icon theme, or text), not the window manager's, and
+  always minimise, maximise, close in that order at the right.
 - Not yet ported: eog's previous/next and rotate buttons over the image (with a setting to
   hide them), eog's settings and layout, and the Properties sidebar.
 
 ## Open questions
+
+- F11 does not enter fullscreen: upstream qView's `d0c945a` (April 2026) dropped the
+  "Full Screen" shortcut entry, so the F11 fix-up after it now applies to "Flip". eog's
+  fullscreen key is F11; not changed in this branch.
 
 - 100% now means actual pixels, as in eog. The original request described 100% as the
   whole image; the fitted view now shows its real percentage instead.
