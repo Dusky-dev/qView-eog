@@ -190,6 +190,22 @@ void ViewerBench::benchLargeImage()
     QTest::qWait(200);
 
     const QPoint centre = view->viewport()->rect().center();
+
+    // Zoom to twice the fit and wait for the delayed smooth rescale (50 ms timer) to be
+    // applied and painted: the expensive path, which runs after every burst of steps.
+    QVector<double> settleTimes;
+    for (int i = 0; i < 5; i++) {
+        view->resetScale();
+        QTest::qWait(150);
+        QElapsedTimer timer;
+        timer.start();
+        view->zoom(2.0, centre);
+        QTest::qWait(60);
+        view->viewport()->repaint();
+        settleTimes << timer.nsecsElapsed() / 1e6;
+    }
+    report("large_zoom_2x_fit_settle_incl_50ms_timer", median(settleTimes), "ms");
+
     QVector<double> stepTimes;
     for (int i = 0; i < 30; i++) {
         QElapsedTimer timer;

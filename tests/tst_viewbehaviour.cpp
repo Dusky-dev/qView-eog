@@ -43,6 +43,12 @@ private slots:
     void mainWindowFirstDisplay();
     void mainWindowDoubleClickAndMiddleButton();
     void migratesOnlyUpstreamDefaults();
+    void noDuplicateDefaultShortcuts();
+    void rotatedImageStaysFitted();
+    void mirroredAndFlippedZoomKeepsAnchor();
+    void animatedGifFitsAndZooms();
+    void svgFitsAndZooms();
+    void fullscreenEnlargesSmallImage();
 
 private:
     bool load(const QString &path);
@@ -406,6 +412,9 @@ void ViewBehaviourTests::mainWindowDoubleClickAndMiddleButton()
     QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
     QTest::mouseDClick(windowView->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(100, 100));
     QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    // And back; this also stops the saved window state affecting later tests.
+    QTest::mouseDClick(windowView->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(100, 100));
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
     window.close();
 }
 
@@ -442,6 +451,134 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
     QSettings().remove("options/scalefactor");
     QSettings().remove("shortcuts/zoomout");
     QSettings().remove("options/cursorzoom");
+}
+
+void ViewBehaviourTests::noDuplicateDefaultShortcuts()
+{
+    // Qt fires neither action when two share a key, so a clash would silently break both.
+    QHash<QString, QString> owner;
+    for (const auto &shortcut : qvApp->getShortcutManager().getShortcutsList()) {
+        for (const QString &key : shortcut.defaultShortcuts) {
+            QVERIFY2(!owner.contains(key),
+                     qPrintable(QString("%1 is bound to both %2 and %3")
+                                        .arg(key, owner.value(key), shortcut.name)));
+            owner.insert(key, shortcut.name);
+        }
+    }
+    QVERIFY(qvApp->getActionManager()
+                    .getAction("actualsize")
+                    ->shortcuts()
+                    .contains(QKeySequence(Qt::Key_1)));
+}
+
+// Fitted, inside the viewport with a border, and centred.
+static void verifyFittedAndCentred(QVGraphicsView *view)
+{
+    QVERIFY(view->isFitted());
+    const QRectF rect = view->viewportTransform().mapRect(view->scene()->itemsBoundingRect());
+    const QRectF viewport = view->viewport()->rect();
+    QVERIFY2(rect.left() >= 0.5 && rect.top() >= 0.5 && rect.right() <= viewport.right() + 0.5
+                     && rect.bottom() <= viewport.bottom() + 0.5,
+             qPrintable(QString("image %1,%2 %3x%4")
+                                .arg(rect.left())
+                                .arg(rect.top())
+                                .arg(rect.width())
+                                .arg(rect.height())));
+    QVERIFY(qAbs(rect.center().x() - viewport.center().x()) <= 1.0);
+    QVERIFY(qAbs(rect.center().y() - viewport.center().y()) <= 1.0);
+}
+
+void ViewBehaviourTests::rotatedImageStaysFitted()
+{
+    QVERIFY(load(largePath));
+    const qreal before = view->getZoomLevel();
+    view->rotateImage(90);
+    QTest::qWait(100);
+    QCOMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(3000, 4000));
+    verifyFittedAndCentred(view);
+    // Now height limits: 95% of 800 / 4000.
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 0.95 * view->viewport()->height() / 4000.0));
+    QVERIFY(view->getZoomLevel() < before);
+}
+
+void ViewBehaviourTests::mirroredAndFlippedZoomKeepsAnchor()
+{
+    QVERIFY(load(largePath));
+    // Mirror and flip, then refit, as MainWindow::mirror and flip do.
+    view->scale(-1, 1);
+    view->scale(1, -1);
+    view->resetScale();
+    view->setZoomLevel(1.0);
+    QVERIFY(view->transform().m11() < 0 && view->transform().m22() < 0);
+    const QPoint cursor(300, 250);
+    const QPointF before = view->mapToScene(cursor);
+    for (int i = 0; i < 10; i++)
+        wheel(cursor, 120);
+    const QPointF drift = view->viewportTransform().map(before) - QPointF(cursor);
+    QVERIFY2(qAbs(drift.x()) < 2.0 && qAbs(drift.y()) < 2.0,
+             qPrintable(QString("drifted %1,%2").arg(drift.x()).arg(drift.y())));
+    // Still mirrored and flipped after the smooth rescale runs.
+    QTest::qWait(150);
+    QVERIFY(view->transform().m11() < 0 && view->transform().m22() < 0);
+}
+
+void ViewBehaviourTests::animatedGifFitsAndZooms()
+{
+    QVERIFY(load(QString(QV_TEST_DATA_DIR) + "/anim.gif"));
+    QVERIFY(view->getCurrentFileDetails().isMovieLoaded);
+    QCOMPARE(view->getZoomLevel(), 1.0); // 300x200 fits: actual size
+    verifyFittedAndCentred(view);
+    // Past 3x the fit (where the expensive scaling stops) and back, with frames advancing.
+    view->setZoomLevel(4.0);
+    QTest::qWait(350);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 4.0));
+    view->setZoomLevel(1.0);
+    QTest::qWait(150);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+    const QRectF rect = view->viewportTransform().mapRect(view->scene()->itemsBoundingRect());
+    QVERIFY(qAbs(rect.width() - 300) <= 1.0);
+}
+
+void ViewBehaviourTests::svgFitsAndZooms()
+{
+    const QString svgPath = dir.filePath("shape.svg");
+    QFile svg(svgPath);
+    QVERIFY(svg.open(QIODevice::WriteOnly));
+    svg.write("<svg xmlns='http://www.w3.org/2000/svg' width='2000' height='1000'>"
+              "<rect width='2000' height='1000' fill='orange'/></svg>");
+    svg.close();
+
+    // qView renders SVGs at a size relative to the screen, so only check the fit.
+    QVERIFY(load(svgPath));
+    verifyFittedAndCentred(view);
+    view->setZoomLevel(view->getZoomLevel() * 4);
+    QTest::qWait(150);
+    view->setZoomLevel(1.0);
+    QTest::qWait(150);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+}
+
+void ViewBehaviourTests::fullscreenEnlargesSmallImage()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(smallPath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(windowView->getZoomLevel() > 1.5);
+    verifyFittedAndCentred(windowView);
+
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_COMPARE(windowView->getZoomLevel(), 1.0);
+    window.close();
 }
 
 int main(int argc, char *argv[])

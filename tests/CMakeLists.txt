@@ -93,6 +93,7 @@ qv_add_test_executable(actionmanagertests tst_actionmanagertests.cpp)
 qv_add_test_executable(viewerbench bench_viewer.cpp)
 
 qv_add_test_executable(viewbehaviourtests tst_viewbehaviour.cpp)
+target_compile_definitions(viewbehaviourtests PRIVATE QV_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME ViewBehaviourTests COMMAND viewbehaviourtests)
 
 # Add the test

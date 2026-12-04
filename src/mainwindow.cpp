@@ -320,6 +320,11 @@ void MainWindow::fullscreenChanged()
     ui->fullscreenLabel->setVisible(
             isFullscreen
             && qvApp->getSettingsManager().getBool(SettingsManager::Setting::FullScreenDetails));
+
+    // Whether small images are enlarged depends on fullscreen, and the resize can arrive
+    // before the state changes, so refit a fitted image here too.
+    if (graphicsView->isFitted())
+        graphicsView->resetScale();
 }
 
 void MainWindow::openFile(const QString &fileName)
@@ -996,6 +1001,11 @@ void MainWindow::zoomIn()
 void MainWindow::zoomOut()
 {
     graphicsView->zoomOut();
+}
+
+void MainWindow::actualSize()
+{
+    graphicsView->setZoomLevel(1.0);
 }
 
 void MainWindow::zoomInToNextLevel()

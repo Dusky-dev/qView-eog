@@ -591,6 +591,8 @@ void ActionManager::actionTriggered(QAction *triggeredAction, MainWindow *releva
         relevantWindow->zoomIn();
     } else if (key == "zoomout") {
         relevantWindow->zoomOut();
+    } else if (key == "actualsize") {
+        relevantWindow->actualSize();
     } else if (key == "zoominlevel") {
         relevantWindow->zoomInToNextLevel();
     } else if (key == "zoomoutlevel") {
@@ -723,6 +725,10 @@ void ActionManager::initializeActionLibrary()
     auto *zoomOutAction = new QAction(QIcon::fromTheme("zoom-out"), tr("Zoom &Out"));
     zoomOutAction->setData({ "disable" });
     actionLibrary.insert("zoomout", zoomOutAction);
+
+    auto *actualSizeAction = new QAction(QIcon::fromTheme("zoom-original"), tr("&Actual Size"));
+    actualSizeAction->setData({ "disable" });
+    actionLibrary.insert("actualsize", actualSizeAction);
 
     auto *zoomInLevelAction = new QAction(QIcon::fromTheme("zoom-in"), tr("Zoom In to Next Level"));
     zoomInLevelAction->setData({ "disable" });

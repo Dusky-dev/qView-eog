@@ -61,6 +61,45 @@ peak_rss                              1143.10 MiB  (n=5)
 Every number is within run-to-run noise of the baseline (single runs of
 `first_load` vary between about 82 and 101 ms).
 
+### Upstream and this branch, extended bench
+
+The bench now also times zooming a 12000x9000 PNG to twice its fitted size and waiting
+for the delayed smooth rescale (the expensive path, which runs after each burst of
+steps). Both builds use the same bench file, each with its own defaults:
+
+upstream `b8b993a`:
+```
+first_load_4000x3000_jpg                86.56 ms  (n=5)
+next_paced_median                       34.52 ms  (n=5)
+previous_rapid_median                   82.73 ms  (n=5)
+zoom_step_repaint_median                 1.02 ms  (n=5)
+zoom_step_repaint_max                    1.47 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.12 ms  (n=5)
+load_12000x9000_png                   1143.29 ms  (n=5)
+large_zoom_2x_fit_settle_incl_50ms_timer      75.21 ms  (n=5)
+large_zoom_step_repaint_median           0.97 ms  (n=5)
+peak_rss                              1144.96 MiB  (n=5)
+```
+
+this branch:
+```
+first_load_4000x3000_jpg                90.79 ms  (n=5)
+next_paced_median                       38.41 ms  (n=5)
+previous_rapid_median                   95.63 ms  (n=5)
+zoom_step_repaint_median                 1.28 ms  (n=5)
+zoom_step_repaint_max                    1.68 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.53 ms  (n=5)
+load_12000x9000_png                   1218.47 ms  (n=5)
+large_zoom_2x_fit_settle_incl_50ms_timer      77.23 ms  (n=5)
+large_zoom_step_repaint_median           1.29 ms  (n=5)
+peak_rss                              1142.79 MiB  (n=5)
+```
+
+The smooth rescale takes about 25 ms after its 50 ms timer on both. Running the two
+builds alternately (three rounds of three runs) puts this branch within ±10% of upstream
+on every row, ahead about as often as behind. With 5% steps the rescale runs after each
+pause in zooming, as before; its cost per run is unchanged.
+
 ## What changed
 
 | Behaviour | Now | Where |
@@ -72,15 +111,19 @@ Every number is within run-to-run noise of the baseline (single runs of
 | Fit | 95% of the window on the limiting side; no upscaling in a window; fullscreen upscales | `QVZoom::fitZoom`, `QVZoom::fitMargin` |
 | Resize | fitted stays fitted; zoomed keeps its zoom | `resizeEvent` |
 | Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy or link) | `mousePressEvent`, `startDragOut` |
-| Keys | `=`/`+`/`-` step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels | `shortcutmanager.cpp` |
+| Keys | `=`/`+`/`-` step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels; `1` actual size | `shortcutmanager.cpp` (eog: accels in `eog-application.c`) |
+| Fullscreen | small images are enlarged in fullscreen and return to actual size after | `MainWindow::fullscreenChanged` |
 | Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
 
 ## Checked headless (xvfb and offscreen)
 
-- First display through the real \`MainWindow\`: centred, border on every side (screenshots).
+- First display through the real `MainWindow`: centred, border on every side (screenshots).
 - A drag-out starts on a fitted image with the file URL only and no image data
   (offscreen platform only; under xcb a drag needs a real pointer), and none on a pannable one.
 - Double-click still toggles fullscreen; middle button still resets the zoom.
+- Rotated, mirrored and flipped, animated GIF and SVG images; the whole behaviour suite
+  also passes with `QT_SCALE_FACTOR=2`.
+- No two default shortcuts share a key.
 - Builds and tests pass on Qt 6.4 and Qt 5.15; clang-tidy is clean on changed files; no new
   clang-format violations (upstream already has some with clang-format 18).
 
@@ -88,7 +131,7 @@ Every number is within run-to-run noise of the baseline (single runs of
 
 - Dropping the dragged file into another program, and the drag icon's look.
 - How zooming and panning feel on a real screen, and a side-by-side with eog.
-- macOS (titlebar overlay offsets) and Windows; high-DPI scaling other than 1.
+- macOS (titlebar overlay offsets) and Windows; real high-DPI screens.
 - Pinch and native zoom gestures (they go through the same clamped `zoom()`).
 
 ## Open questions

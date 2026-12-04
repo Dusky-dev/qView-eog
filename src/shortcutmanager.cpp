@@ -137,6 +137,11 @@ void ShortcutManager::initializeShortcutsList()
                            "resetzoom",
                            QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()),
                            {} });
+    // eog's "normal size" key: 100%, without the toggle back to fit that Original Size has.
+    shortcutsList.append({ tr("Actual Size"),
+                           "actualsize",
+                           QStringList(QKeySequence(Qt::Key_1).toString()),
+                           {} });
     shortcutsList.append({ tr("Original Size"),
                            "originalsize",
                            QStringList(QKeySequence(Qt::Key_O).toString()),
