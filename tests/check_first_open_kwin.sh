@@ -67,6 +67,8 @@ echo "$configures"
 echo "$geometries"
 # A frameless window asks for no server-side decoration.
 grep -E 'zxdg_toplevel_decoration_v1@[0-9]+\.(set_mode|configure)\(' "$work/wayland.log"
+# The shadow KWin draws, where the build has it.
+grep -E -- '-> org_kde_kwin_shadow(_manager)?@[0-9]+\.(create|commit)\(' "$work/wayland.log"
 
 status=0
 if [ -z "$configures" ]; then

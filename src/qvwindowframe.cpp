@@ -226,8 +226,8 @@ bool QVWindowFrame::eventFilter(QObject *watched, QEvent *event)
                 shownOnce = true;
                 // Once the window has its native surface.
                 QTimer::singleShot(0, this, [this]() {
-                    const bool normal = !(window->windowState()
-                                          & (Qt::WindowMaximized | Qt::WindowFullScreen));
+                    const bool normal =
+                            !(window->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen));
                     QVWindowPlatform::setShadow(window, normal);
                 });
             }
@@ -266,8 +266,8 @@ bool QVWindowFrame::eventFilter(QObject *watched, QEvent *event)
             return false;
         if ((eventPos(mouse) - pressPos).manhattanLength() < QApplication::startDragDistance())
             return true;
-        // Started on movement, not on the press, so a double-click still reaches us.
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+        // Started on movement, not on the press, so a double-click still reaches us.
         if (window->windowHandle() && window->windowHandle()->startSystemMove())
             pressed = false;
 #endif

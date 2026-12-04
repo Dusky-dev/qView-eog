@@ -19,6 +19,7 @@
 #include "qvinfodialog.h"
 #include "qvwelcomedialog.h"
 #include "qvwindowframe.h"
+#include "qvwindowplatform.h"
 #include "actionmanager.h"
 #include <QLabel>
 #include <QLayout>
@@ -87,6 +88,7 @@ private slots:
     void windowFrameLayout();
     void windowFrameStates();
     void windowFrameSetting();
+    void windowShadowSource();
     void newWindowFirstShowSize_data();
     void newWindowFirstShowSize();
     void newWindowShowsAfterFailedLoad_data();
@@ -1707,6 +1709,25 @@ void ViewBehaviourTests::windowFrameSetting()
 
     settings.setValue("options/systemtitlebar", false);
     qvApp->getSettingsManager().loadSettings();
+}
+
+void ViewBehaviourTests::windowShadowSource()
+{
+    // The shadow KWin draws round the window: black, fading from alpha 110 at the window's edge
+    // to nothing 24 px out (alpha = 110 * f², f = 1 - distance / 24); the centre pixel stands
+    // for the window.
+    const QImage image = QVWindowPlatform::shadowSource();
+    QCOMPARE(image.size(), QSize(49, 49));
+    QCOMPARE(image.format(), QImage::Format_ARGB32_Premultiplied);
+    QCOMPARE(qAlpha(image.pixel(24, 24)), 110);
+    QCOMPARE(qAlpha(image.pixel(23, 24)), qRound(110 * (23 / 24.0) * (23 / 24.0)));
+    QCOMPARE(qAlpha(image.pixel(23, 24)), 101);
+    QCOMPARE(qAlpha(image.pixel(24, 0)), 0);
+    QCOMPARE(qAlpha(image.pixel(0, 0)), 0);
+    const qreal f = 1 - std::hypot(10.0, 10.0) / 24;
+    QCOMPARE(qAlpha(image.pixel(14, 34)), qRound(110 * f * f));
+    for (const QPoint &p : { QPoint(24, 24), QPoint(23, 24), QPoint(14, 34) })
+        QCOMPARE(image.pixel(p) & 0xffffff, 0u);
 }
 
 namespace {

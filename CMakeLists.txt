@@ -214,6 +214,58 @@ elseif(UNIX AND NOT APPLE)
     endif()
 endif()
 
+# The frameless window's platform parts (src/qvwindowplatform.cpp), each optional: a missing one
+# drops that feature only.
+if(UNIX AND NOT APPLE)
+    if(NOT NO_X11)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE QV_WINDOW_X11)
+        message(STATUS "Window menu (X11): on")
+    else()
+        message(STATUS "Window menu (X11): off")
+    endif()
+
+    set(QV_WINDOW_WAYLAND_ON OFF)
+    if(QT_VERSION_MAJOR EQUAL 6)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(QV_WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+            pkg_get_variable(QV_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+        endif()
+        find_program(QV_WAYLAND_SCANNER wayland-scanner)
+        # Qt 6.10 and later find the private headers as their own component.
+        if(NOT TARGET Qt6::GuiPrivate)
+            find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+        endif()
+        if(QV_WAYLAND_CLIENT_FOUND AND QV_WAYLAND_PROTOCOLS AND QV_WAYLAND_SCANNER
+           AND TARGET Qt6::GuiPrivate)
+            set(QV_XDG_SHELL_XML ${QV_WAYLAND_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml)
+            set(QV_XDG_SHELL_HEADER ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h)
+            add_custom_command(OUTPUT ${QV_XDG_SHELL_HEADER}
+                COMMAND ${QV_WAYLAND_SCANNER} client-header ${QV_XDG_SHELL_XML} ${QV_XDG_SHELL_HEADER}
+                DEPENDS ${QV_XDG_SHELL_XML})
+            target_sources(${PROJECT_NAME} PRIVATE ${QV_XDG_SHELL_HEADER})
+            target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+            target_link_libraries(${PROJECT_NAME} PRIVATE PkgConfig::QV_WAYLAND_CLIENT Qt6::GuiPrivate)
+            target_compile_definitions(${PROJECT_NAME} PRIVATE QV_WINDOW_WAYLAND)
+            set(QV_WINDOW_WAYLAND_ON ON)
+        endif()
+    endif()
+    if(QV_WINDOW_WAYLAND_ON)
+        message(STATUS "Window menu (Wayland): on (Qt 6.5 or later at run time)")
+    else()
+        message(STATUS "Window menu (Wayland): off (needs Qt 6, wayland-client, wayland-protocols, wayland-scanner, Qt6 GuiPrivate)")
+    endif()
+
+    find_package(KF${QT_VERSION_MAJOR}WindowSystem QUIET)
+    if(TARGET KF${QT_VERSION_MAJOR}::WindowSystem)
+        target_link_libraries(${PROJECT_NAME} PRIVATE KF${QT_VERSION_MAJOR}::WindowSystem)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE QV_WINDOW_SHADOW)
+        message(STATUS "Window shadow (KF${QT_VERSION_MAJOR}WindowSystem): on")
+    else()
+        message(STATUS "Window shadow (KF${QT_VERSION_MAJOR}WindowSystem): off")
+    endif()
+endif()
+
 # Compile definitions
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     "VERSION=${PROJECT_VERSION}"
