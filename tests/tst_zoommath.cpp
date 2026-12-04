@@ -22,6 +22,8 @@ private slots:
     void fitIgnoresCroppedSide();
     void constrainCentresSmallImage();
     void constrainFollowsAnchorWithoutGaps();
+    void formatsPercentLikeEog();
+    void parsesPercentLikeEog();
 };
 
 void ZoomMathTests::minimumKeepsOnePixel()
@@ -140,6 +142,52 @@ void ZoomMathTests::constrainFollowsAnchorWithoutGaps()
     QCOMPARE(constrainedImageStart(3000, 1000, 50), 0.0);
     // ...and neither can the right edge.
     QCOMPARE(constrainedImageStart(3000, 1000, -2500), -2000.0);
+}
+
+void ZoomMathTests::formatsPercentLikeEog()
+{
+    QCOMPARE(formatPercent(1.0), QString("100%"));
+    QCOMPARE(formatPercent(1.0 / 3), QString("33%"));
+    QCOMPARE(formatPercent(1 / 0.75), QString("133%"));
+    QCOMPARE(formatPercent(20.0), QString("2000%"));
+    // Half up, as floor (zoom * 100 + 0.5).
+    QCOMPARE(formatPercent(0.125), QString("13%"));
+    QCOMPARE(formatPercent(0.304), QString("30%"));
+    QCOMPARE(formatPercent(0.306), QString("31%"));
+}
+
+void ZoomMathTests::parsesPercentLikeEog()
+{
+    qreal zoom = -1;
+    QVERIFY(parsePercent("150", &zoom));
+    QCOMPARE(zoom, 1.5);
+    QVERIFY(parsePercent("150%", &zoom));
+    QCOMPARE(zoom, 1.5);
+    QVERIFY(parsePercent(" 150 %", &zoom));
+    QCOMPARE(zoom, 1.5);
+    QVERIFY(parsePercent("12.5", &zoom));
+    QCOMPARE(zoom, 0.125);
+    QVERIFY(parsePercent("12,5", &zoom)); // g_strtod also reads the locale's separator
+    QCOMPARE(zoom, 0.125);
+    // eog accepts anything after a '%'.
+    QVERIFY(parsePercent("150%x", &zoom));
+    QCOMPARE(zoom, 1.5);
+    // eog clamps to its range: 0, negatives and a bare "%" (read as 0) give 2%.
+    QVERIFY(parsePercent("0", &zoom));
+    QCOMPARE(zoom, minZoom);
+    QVERIFY(parsePercent("-5", &zoom));
+    QCOMPARE(zoom, minZoom);
+    QVERIFY(parsePercent("%", &zoom));
+    QCOMPARE(zoom, minZoom);
+    QVERIFY(parsePercent("5000", &zoom));
+    QCOMPARE(zoom, maxZoom);
+    // Anything else puts the current value back.
+    zoom = -1;
+    QVERIFY(!parsePercent("", &zoom));
+    QVERIFY(!parsePercent("   ", &zoom));
+    QVERIFY(!parsePercent("abc", &zoom));
+    QVERIFY(!parsePercent("150x", &zoom));
+    QCOMPARE(zoom, -1.0);
 }
 
 QTEST_APPLESS_MAIN(ZoomMathTests)

@@ -8,6 +8,7 @@
 // screen pixel, the same as eog and as qView's "Original Size".
 
 #include <QSize>
+#include <QString>
 #include <QSizeF>
 #include <QtGlobal>
 #include <cmath>
@@ -17,6 +18,58 @@ namespace QVZoom {
 // Range eog allows (EOG_SCROLL_VIEW_MIN_ZOOM_FACTOR / MAX_ZOOM_FACTOR): 2% to 2000%.
 constexpr qreal minZoom = 0.02;
 constexpr qreal maxZoom = 20.0;
+
+// The zoom as eog's zoom entry shows it: floor (zoom * 100 + 0.5), then "%".
+inline QString formatPercent(qreal zoom)
+{
+    return QString::number(static_cast<int>(std::floor(zoom * 100.0 + 0.5))) + '%';
+}
+
+// Reads what was typed in the zoom field. Returns false to put the current value back.
+// As eog_zoom_entry_activate_cb: a number (g_strtod, so '.' or the locale's ',' as decimal
+// separator), then optional spaces, then nothing or a '%' with anything after it. No number
+// before the '%' reads as 0. The result is clamped to eog's range, as its set_zoom does.
+inline bool parsePercent(const QString &text, qreal *zoom)
+{
+    if (text.trimmed().isEmpty())
+        return false;
+    int i = 0;
+    while (i < text.size() && text.at(i).isSpace())
+        i++;
+    const int start = i;
+    if (i < text.size() && (text.at(i) == '+' || text.at(i) == '-'))
+        i++;
+    bool digits = false;
+    bool separator = false;
+    while (i < text.size()) {
+        const QChar c = text.at(i);
+        if (c.isDigit()) {
+            digits = true;
+        } else if ((c == '.' || c == ',') && !separator) {
+            separator = true;
+        } else {
+            break;
+        }
+        i++;
+    }
+    qreal value = 0;
+    if (digits) {
+        QString number = text.mid(start, i - start);
+        number.replace(',', '.');
+        bool ok = false;
+        value = number.toDouble(&ok);
+        if (!ok)
+            return false;
+    } else {
+        i = 0; // like strtod with no conversion: the rest is the whole text
+    }
+    while (i < text.size() && text.at(i).isSpace())
+        i++;
+    if (i < text.size() && text.at(i) != '%')
+        return false;
+    *zoom = qBound(minZoom, value / 100.0, maxZoom);
+    return true;
+}
 
 // Default zoom step per wheel notch or key press (eog's IMAGE_VIEW_ZOOM_MULTIPLIER).
 constexpr qreal defaultStepMultiplier = 1.05;

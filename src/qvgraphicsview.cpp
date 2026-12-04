@@ -525,6 +525,7 @@ void QVGraphicsView::zoom(qreal scaleFactor, const QPoint &pos)
 
     placeImage(scenePos, anchorPos);
     lastZoomRoundingError = mapToScene(anchorPos) - scenePos;
+    notifyZoomIfChanged();
 
     if (qvGetSettingBool(ScalingEnabled))
         expensiveScaleTimerNew->start();
@@ -793,6 +794,7 @@ void QVGraphicsView::originalSize()
 
     isOriginalSize = true;
     fitted = false;
+    notifyZoomIfChanged();
 }
 
 void QVGraphicsView::goToFile(const GoToFileMode &mode, int index)
@@ -937,6 +939,16 @@ void QVGraphicsView::fitInViewMarginless(const QRectF &rect)
     updateFilteringMode();
 
     centerOn(rect.center());
+    notifyZoomIfChanged();
+}
+
+void QVGraphicsView::notifyZoomIfChanged()
+{
+    const qreal level = getZoomLevel();
+    if (lastNotifiedZoom >= 0 && QVZoom::fuzzyEqual(level, lastNotifiedZoom))
+        return;
+    lastNotifiedZoom = level;
+    emit zoomLevelChanged(level);
 }
 
 void QVGraphicsView::fitInViewMarginless(const QGraphicsItem *item)
@@ -987,6 +999,8 @@ void QVGraphicsView::settingsUpdated()
 
 void QVGraphicsView::closeImage()
 {
+    // The next image announces its level even if it is the same as this one's.
+    lastNotifiedZoom = -1.0;
     imageCore.closeImage();
 }
 

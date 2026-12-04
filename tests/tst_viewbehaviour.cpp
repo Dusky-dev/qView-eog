@@ -62,6 +62,8 @@ private slots:
     void folderWatchKeepsQViewOwnChanges();
     void folderWatchLastFileAndFolderRemoved();
     void folderWatchLastInListShowsNewLast();
+    void zoomSignalFollowsEveryPath();
+    void zoomSignalOnLoadAndClose();
 
 private:
     bool load(const QString &path);
@@ -1054,6 +1056,79 @@ void ViewBehaviourTests::folderWatchLastInListShowsNewLast()
     }
     QSettings().remove("options/loopfoldersenabled");
     qvApp->getSettingsManager().loadSettings();
+}
+
+void ViewBehaviourTests::zoomSignalFollowsEveryPath()
+{
+    QVERIFY(load(largePath));
+    QSignalSpy spy(view, &QVGraphicsView::zoomLevelChanged);
+    const auto check = [&](const char *what) {
+        if (spy.isEmpty())
+            QFAIL(QByteArray("no signal after ") + what);
+        const qreal last = spy.last().first().toReal();
+        if (!qFuzzyCompare(last, view->getZoomLevel()))
+            QFAIL(QByteArray("stale level after ") + what);
+        spy.clear();
+    };
+    const QPoint centre = view->viewport()->rect().center();
+
+    wheel(centre, 120);
+    check("wheel");
+    view->zoomIn();
+    check("zoomIn");
+    view->zoomInToNextLevel();
+    check("zoomInToNextLevel");
+    view->setZoomLevel(2.0);
+    check("setZoomLevel");
+    view->toggleFit();
+    check("toggleFit");
+    view->setZoomLevel(0.5);
+    spy.clear();
+    view->resetScale();
+    check("resetScale");
+    view->originalSize();
+    check("originalSize");
+    view->resetScale();
+    spy.clear();
+    view->resize(700, 500);
+    QTRY_VERIFY(!spy.isEmpty());
+    check("resize refit");
+    view->rotateImage(90);
+    QTRY_VERIFY(!spy.isEmpty());
+    check("rotate");
+
+    // The same level again is no change.
+    view->setZoomLevel(view->getZoomLevel());
+    QVERIFY(spy.isEmpty());
+    // The smooth rescale that follows a zoom is not a zoom change.
+    view->setZoomLevel(1.5);
+    spy.clear();
+    QTest::qWait(400);
+    QVERIFY(spy.isEmpty());
+}
+
+void ViewBehaviourTests::zoomSignalOnLoadAndClose()
+{
+    QSignalSpy spy(view, &QVGraphicsView::zoomLevelChanged);
+    // A large image announces its fit level, never a passing 100% on the way.
+    QVERIFY(load(largePath));
+    QTRY_VERIFY(!spy.isEmpty());
+    for (const auto &args : spy)
+        QVERIFY(qFuzzyCompare(args.first().toReal(), view->getZoomLevel()));
+    QVERIFY(view->getZoomLevel() < 0.5);
+
+    // A new image of another size announces its level.
+    spy.clear();
+    QVERIFY(load(smallPath));
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(spy.last().first().toReal(), 1.0);
+
+    // After closing, the same level on the next image is announced again.
+    view->closeImage();
+    spy.clear();
+    QVERIFY(load(smallPath));
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(spy.last().first().toReal(), 1.0);
 }
 
 int main(int argc, char *argv[])

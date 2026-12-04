@@ -94,6 +94,9 @@ signals:
     // The folder listing was refreshed after a change on disk (count or position may differ).
     void folderListChanged();
 
+    // The zoom level (as getZoomLevel) changed: wheel, keys, fit, resize refit, a new image.
+    void zoomLevelChanged(qreal level);
+
     void updatedLoadedPixmapItem();
 
 protected:
@@ -176,6 +179,11 @@ private:
     // Absolute zoom level of the last fit.
     qreal fitZoomLevel;
     QPoint lastZoomEventPos;
+
+    // Emits zoomLevelChanged if the level differs from the one last announced. Called once at
+    // the end of each operation that changes the zoom; negative means nothing announced yet.
+    void notifyZoomIfChanged();
+    qreal lastNotifiedZoom = -1.0;
     QPointF lastZoomRoundingError;
     QPointF lastScrollRoundingError;
 
