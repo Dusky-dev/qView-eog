@@ -64,6 +64,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(graphicsView, &QVGraphicsView::cancelSlideshow, this, &MainWindow::cancelSlideshow);
     connect(graphicsView, &QVGraphicsView::currentFileRemoved, this,
             &MainWindow::currentFileRemoved);
+    connect(graphicsView, &QVGraphicsView::folderListChanged, this,
+            &MainWindow::updateWindowTitle);
 
     // Initialize escape shortcut
     escShortcut = new QShortcut(Qt::Key_Escape, this);

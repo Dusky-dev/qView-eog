@@ -135,6 +135,7 @@ No row is slower beyond run-to-run noise.
 | Panning | every pan is clamped so no gap opens at an edge; the middle button pans (it used to reset the zoom) | `keepImageInView`, `mousePressEvent` |
 | Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy, move or link; copy by default). In wheel-scrolls mode a left drag always drags out, as eog | `mousePressEvent`, `startDragOut` |
 | File moved away | if a drop target moves the file, the next file is shown, as after deleting it in qView | `dragOutFinished`, `MainWindow::currentFileRemoved` |
+| Folder watch | the current folder is watched, as eog's list store does with a `GFileMonitor` (`file_monitor_changed_cb` in `eog-list-store.c`): files added join the list; a file removed, moved or renamed by any program leaves it; if it was on show, the next file is shown (the last one gone leaves an empty window, as eog's `eog_window_list_store_image_removed`). Bursts are handled once, 250 ms after they settle, and never while a file is loading (so qView's own rename does not jump to a neighbour). Re-listing 10,000 files takes 12–48 ms | `QVImageCore::folderWatcher`, `removeCurrentFileIfGone` |
 | Keys | `=`/`+`/`-` (and keypad) step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels; `1`, `Ctrl+0` (and keypad) 100%; `F` toggles fit | `shortcutmanager.cpp` (eog: accels in `eog-application.c`) |
 | Fullscreen | small images are enlarged in fullscreen and refit on leaving it | `MainWindow::fullscreenChanged` |
 | Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
@@ -148,7 +149,12 @@ No row is slower beyond run-to-run noise.
 - Double-click still toggles fullscreen; the middle button pans a zoomed image.
 - `F`, `Ctrl+0`, keypad `1`, `+`, `-` through the real window's shortcuts.
 - A drag-out offers copy, move and link; a file moved away (now, or a second later)
-  makes the window show the next file.
+  makes the window show the next file, exactly once (no skip when the folder watch sees it too).
+- Folder watch: another file removed or added updates the list and keeps the image; the
+  image on show moved away shows the next one; 100 new files in a burst are one refresh;
+  qView's own rename and delete do not skip a file; the last file, and the whole folder,
+  removed leave an empty window. Each check was confirmed to fail with its part of the
+  code taken out (no watch, no debounce, no load guard).
 - eog 45.3 itself, run headless (Xvfb 1920x1080, openbox): small images open at 100% with
   a 5 px border; large ones fill a window of at most 85% of the screen.
 - Rotated, mirrored and flipped, animated GIF and SVG images; the whole behaviour suite
@@ -176,6 +182,11 @@ No row is slower beyond run-to-run noise.
   Reload in qView), file info (`I`). Mirror and Reset Zoom now have no default key, as
   eog has none; both can be bound in the settings.
 - eog's drag also offers "ask"; Qt has no such action.
+- When the image on show is changed in place by another program, eog reloads it (or, if
+  it was edited in eog, asks in an info bar). qView does not yet: a folder watch does not
+  report writes to an existing file, so this needs a watch on the file itself.
+- eog's list uses its own image MIME list and skips names that start with a dot; the folder
+  watch uses qView's existing file filter and its "skip hidden files" setting.
 
 ## Open questions
 

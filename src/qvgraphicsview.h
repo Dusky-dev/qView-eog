@@ -52,6 +52,10 @@ public:
     // the move after the drop).
     void dragOutFinished(const QString &path, Qt::DropAction action);
 
+    // If `path` is the file on show and it no longer exists, emits currentFileRemoved and
+    // returns true. Shared by drag-out and the folder watch so a file is dropped only once.
+    bool removeCurrentFileIfGone(const QString &path);
+
     void scaleExpensively();
     void makeUnscaled();
 
@@ -86,6 +90,9 @@ signals:
 
     // The file on show no longer exists, for example because a drag-out moved it.
     void currentFileRemoved();
+
+    // The folder listing was refreshed after a change on disk (count or position may differ).
+    void folderListChanged();
 
     void updatedLoadedPixmapItem();
 

@@ -55,6 +55,18 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
     connect(&imageCore, &QVImageCore::animatedFrameChanged, this,
             &QVGraphicsView::animatedFrameChanged);
     connect(&imageCore, &QVImageCore::fileChanged, this, &QVGraphicsView::postLoad);
+    // As eog's list store: a file that leaves the folder leaves the viewer (the neighbour is
+    // shown), and files added to the folder join the list.
+    connect(&imageCore, &QVImageCore::watchedFolderChanged, this, [this]() {
+        const QString current = getCurrentFileDetails().fileInfo.absoluteFilePath();
+        if (current.isEmpty())
+            return;
+        // Keep the old listing when the current file is gone: it is how the neighbour is found.
+        if (removeCurrentFileIfGone(current))
+            return;
+        imageCore.updateFolderInfo();
+        emit folderListChanged();
+    });
     connect(&imageCore, &QVImageCore::updateLoadedPixmapItem, this,
             &QVGraphicsView::updateLoadedPixmapItem);
 
@@ -563,18 +575,21 @@ void QVGraphicsView::startDragOut()
 
 void QVGraphicsView::dragOutFinished(const QString &path, Qt::DropAction action)
 {
-    const auto removedIfGone = [this, path]() {
-        if (QFileInfo::exists(path))
-            return false;
-        // Only if the viewer is still showing that file.
-        if (getCurrentFileDetails().fileInfo.absoluteFilePath() == path)
-            emit currentFileRemoved();
-        return true;
-    };
-    if (removedIfGone() || action != Qt::MoveAction)
+    if (removeCurrentFileIfGone(path) || action != Qt::MoveAction)
         return;
-    // Some targets report the move as done before they have removed the source.
-    QTimer::singleShot(1000, this, [removedIfGone]() { removedIfGone(); });
+    // Some targets report the move as done before they have removed the source. (The folder
+    // watch usually catches this first; this covers a folder that could not be watched.)
+    QTimer::singleShot(1000, this, [this, path]() { removeCurrentFileIfGone(path); });
+}
+
+bool QVGraphicsView::removeCurrentFileIfGone(const QString &path)
+{
+    // Only if the viewer is still showing that file.
+    if (path.isEmpty() || getCurrentFileDetails().fileInfo.absoluteFilePath() != path
+        || QFileInfo::exists(path))
+        return false;
+    emit currentFileRemoved();
+    return true;
 }
 
 QRectF QVGraphicsView::visibleViewportRect() const

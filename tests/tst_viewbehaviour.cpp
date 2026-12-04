@@ -3,6 +3,7 @@
 #include <QGraphicsPixmapItem>
 #include <QImage>
 #include <QScrollBar>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QWheelEvent>
 
@@ -57,6 +58,9 @@ private slots:
     void toggleFitLeavesZoomAlone();
     void mainWindowEogKeys();
     void dragOutMoveShowsNextFile();
+    void folderWatchFollowsDisk();
+    void folderWatchKeepsQViewOwnChanges();
+    void folderWatchLastFileAndFolderRemoved();
 
 private:
     bool load(const QString &path);
@@ -836,6 +840,8 @@ void ViewBehaviourTests::dragOutMoveShowsNextFile()
     const QString second = folder.filePath("b.png");
     QVERIFY(QFile::copy(smallPath, first));
     QVERIFY(QFile::copy(smallPath, second));
+    // A third file shows a double removal (drag-out and the folder watch both acting) as a skip.
+    QVERIFY(QFile::copy(smallPath, folder.filePath("c.png")));
 
     MainWindow window;
     window.show();
@@ -868,6 +874,148 @@ void ViewBehaviourTests::dragOutMoveShowsNextFile()
     QCOMPARE(current(), first);
     QVERIFY(QFile::rename(first, elsewhere.filePath("a.png")));
     QTRY_COMPARE_WITH_TIMEOUT(current(), second, 3000);
+    window.close();
+}
+
+// Opens `path` in `window` and waits for it to be on show.
+static bool openAndWait(MainWindow &window, QVGraphicsView *windowView, const QString &path)
+{
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(path);
+    if (spy.isEmpty() && !spy.wait(10000))
+        return false;
+    return QTest::qWaitFor([&]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath() == path;
+    });
+}
+
+void ViewBehaviourTests::folderWatchFollowsDisk()
+{
+    // eog's list store watches the folder: files that appear join the list, and a file that
+    // disappears leaves it; if it was on show, the next one is shown.
+    QTemporaryDir folder;
+    QTemporaryDir elsewhere;
+    QVERIFY(folder.isValid() && elsewhere.isValid());
+    for (const char *name : { "a.png", "b.png", "c.png", "d.png" })
+        QVERIFY(QFile::copy(smallPath, folder.filePath(name)));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    const auto count = [windowView]() {
+        return windowView->getCurrentFileDetails().folderFileInfoList.size();
+    };
+    QVERIFY(openAndWait(window, windowView, folder.filePath("b.png")));
+    QCOMPARE(count(), 4);
+
+    // Another file removed: the list shrinks, the image on show stays.
+    QVERIFY(QFile::remove(folder.filePath("c.png")));
+    QTRY_COMPARE(count(), 3);
+    QCOMPARE(current(), folder.filePath("b.png"));
+    QCOMPARE(windowView->getCurrentFileDetails().loadedIndexInFolder, 1);
+
+    // A file added: it joins the list.
+    QVERIFY(QFile::copy(smallPath, folder.filePath("e.png")));
+    QTRY_COMPARE(count(), 4);
+    QCOMPARE(current(), folder.filePath("b.png"));
+
+    // The file on show moved away by another program: the next one is shown, without a skip.
+    QVERIFY(QFile::rename(folder.filePath("b.png"), elsewhere.filePath("b.png")));
+    QTRY_COMPARE(current(), folder.filePath("d.png"));
+    QTRY_COMPARE(count(), 3);
+
+    // A burst of new files is one refresh of the listing.
+    QSignalSpy refreshes(windowView, &QVGraphicsView::folderListChanged);
+    for (int i = 0; i < 100; i++) {
+        QVERIFY(QFile::copy(smallPath, folder.filePath(QString("burst%1.png").arg(i))));
+        // Let the events arrive while the copy is still going, as with a real file manager.
+        if (i % 10 == 9)
+            QTest::qWait(20);
+    }
+    QTRY_COMPARE(count(), 103);
+    QTest::qWait(600);
+    QCOMPARE(refreshes.size(), 1);
+    QCOMPARE(current(), folder.filePath("d.png"));
+    window.close();
+}
+
+void ViewBehaviourTests::folderWatchKeepsQViewOwnChanges()
+{
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    // Noise decodes slowly, so a load is still running when the folder watch reacts.
+    QImage noise(9000, 6000, QImage::Format_RGB32);
+    auto *random = QRandomGenerator::global();
+    for (int y = 0; y < noise.height(); y++)
+        random->fillRange(reinterpret_cast<quint32 *>(noise.scanLine(y)), noise.width());
+    QVERIFY(noise.save(folder.filePath("a.jpg"), "JPG", 90));
+    for (const char *name : { "b.jpg", "c.jpg", "d.jpg" })
+        QVERIFY(QFile::copy(folder.filePath("a.jpg"), folder.filePath(name)));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    QVERIFY(openAndWait(window, windowView, folder.filePath("b.jpg")));
+    QTest::qWait(1000); // let neighbour preloading finish
+
+    // qView's rename: the file is renamed, then the new name is opened. The viewer must end
+    // on the renamed file, not on a neighbour of the old name, even when the folder watch
+    // reacts while the renamed file is still loading.
+    const QString renamed = folder.filePath("b2.jpg");
+    QSignalSpy removals(windowView, &QVGraphicsView::currentFileRemoved);
+    QVERIFY(QFile::rename(folder.filePath("b.jpg"), renamed));
+    QTest::qWait(150);
+    window.openFile(renamed);
+    QTRY_COMPARE_WITH_TIMEOUT(current(), renamed, 10000);
+    QTest::qWait(600);
+    QCOMPARE(current(), renamed);
+    QCOMPARE(removals.size(), 0); // never closed in between
+
+    // qView's own delete shows the next file once, not the one after it.
+    window.deleteFile(true);
+    QTRY_COMPARE_WITH_TIMEOUT(current(), folder.filePath("c.jpg"), 10000);
+    QTest::qWait(600);
+    QCOMPARE(current(), folder.filePath("c.jpg"));
+    QTRY_COMPARE(windowView->getCurrentFileDetails().folderFileInfoList.size(), 3);
+    window.close();
+}
+
+void ViewBehaviourTests::folderWatchLastFileAndFolderRemoved()
+{
+    auto *folder = new QTemporaryDir;
+    QVERIFY(folder->isValid());
+    const QString only = folder->filePath("only.png");
+    QVERIFY(QFile::copy(smallPath, only));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    QVERIFY(openAndWait(window, windowView, only));
+
+    // The last file leaves: the window is empty, as in eog.
+    QVERIFY(QFile::remove(only));
+    QTRY_VERIFY(current().isEmpty());
+    QVERIFY(!windowView->getCurrentFileDetails().isPixmapLoaded);
+
+    // Open a file again for the next case.
+    QVERIFY(QFile::copy(smallPath, only));
+    QVERIFY(openAndWait(window, windowView, only));
+
+    // The whole folder removed: the window is empty, and nothing fails.
+    delete folder;
+    QTRY_VERIFY(current().isEmpty());
     window.close();
 }
 
