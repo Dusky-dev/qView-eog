@@ -52,6 +52,7 @@ set(PROJECT_SOURCES
     src/mainwindow.cpp
     src/openwith.cpp
     src/qvgraphicsview.cpp
+    src/qvzoombar.cpp
     src/qvoptionsdialog.cpp
     src/qvapplication.cpp
     src/qvaboutdialog.cpp
@@ -70,6 +71,7 @@ set(PROJECT_HEADERS
     src/mainwindow.h
     src/openwith.h
     src/qvgraphicsview.h
+    src/qvzoombar.h
     src/zoommath.h
     src/qvoptionsdialog.h
     src/qvapplication.h

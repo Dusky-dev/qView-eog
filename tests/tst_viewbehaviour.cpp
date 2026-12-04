@@ -15,6 +15,10 @@
 #include <QScreen>
 #include "settingsmanager.h"
 #include "zoommath.h"
+#include "qvzoombar.h"
+#include <QLineEdit>
+#include <QMenu>
+#include <QToolButton>
 
 class ViewBehaviourTests : public QObject
 {
@@ -64,6 +68,8 @@ private slots:
     void folderWatchLastInListShowsNewLast();
     void zoomSignalFollowsEveryPath();
     void zoomSignalOnLoadAndClose();
+    void zoomBarControls();
+    void zoomBarWithoutImage();
 
 private:
     bool load(const QString &path);
@@ -1129,6 +1135,124 @@ void ViewBehaviourTests::zoomSignalOnLoadAndClose()
     QVERIFY(load(smallPath));
     QTRY_VERIFY(!spy.isEmpty());
     QCOMPARE(spy.last().first().toReal(), 1.0);
+}
+
+void ViewBehaviourTests::zoomBarControls()
+{
+    QVERIFY(load(largePath));
+    QVZoomBar bar(view, nullptr);
+    bar.show();
+    QLineEdit *field = bar.zoomField();
+    auto *zoomOut = bar.findChild<QToolButton *>("zoomOutButton");
+    auto *zoomIn = bar.findChild<QToolButton *>("zoomInButton");
+    QVERIFY(field && zoomOut && zoomIn);
+    QVERIFY(bar.findChild<QToolButton *>("fullscreenButton"));
+    QVERIFY(bar.findChild<QToolButton *>("gearButton"));
+
+    // The field follows the view, as eog's entry: floor (zoom * 100 + 0.5) %.
+    view->setZoomLevel(1.0);
+    QCOMPARE(field->text(), QString("100%"));
+    view->resetScale();
+    QCOMPARE(field->text(), QVZoom::formatPercent(view->getZoomLevel()));
+
+    // Typed values, as eog_zoom_entry_activate_cb.
+    view->setZoomLevel(1.0);
+    field->setFocus();
+    field->setText("150");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(view->getZoomLevel(), 1.5);
+    QCOMPARE(field->text(), QString("150%"));
+    QVERIFY(!field->hasFocus()); // focus goes back to the image
+    field->setText("200 %");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(view->getZoomLevel(), 2.0);
+    // The current value typed again still reads back formatted.
+    field->setText("200");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(field->text(), QString("200%"));
+    // Anything else, Escape, or leaving the field puts the current value back.
+    field->setText("abc");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(field->text(), QString("200%"));
+    QCOMPARE(view->getZoomLevel(), 2.0);
+    field->setFocus();
+    field->setText("37");
+    QTest::keyClick(field, Qt::Key_Escape);
+    QCOMPARE(field->text(), QString("200%"));
+    QCOMPARE(view->getZoomLevel(), 2.0);
+
+    // - and + are eog's win.zoom-out / win.zoom-in: the preferred-level jumps.
+    view->setZoomLevel(1.0);
+    zoomIn->click();
+    QCOMPARE(view->getZoomLevel(), 1 / 0.75);
+    zoomOut->click();
+    zoomOut->click();
+    QCOMPARE(view->getZoomLevel(), 1 / 1.5);
+    QCOMPARE(zoomIn->toolTip(), QString("Enlarge the image"));
+    QCOMPARE(zoomOut->toolTip(), QString("Shrink the image"));
+    QCOMPARE(bar.findChild<QToolButton *>("fullscreenButton")->toolTip(),
+             QString("Show the current image in fullscreen mode"));
+
+    // The ▾ menu: Best fit, then eog's zoom_levels.
+    QMenu *menu = bar.zoomMenu();
+    QStringList labels;
+    for (QAction *action : menu->actions())
+        if (!action->isSeparator())
+            labels << action->text().remove('&');
+    QCOMPARE(labels,
+             QStringList({ "Best fit", "33%", "50%", "100%", "133%", "200%", "500%", "1000%",
+                           "1500%", "2000%" }));
+    QAction *bestFit = menu->actions().first();
+    QVERIFY(bestFit->isCheckable());
+    emit menu->aboutToShow();
+    QVERIFY(!bestFit->isChecked());
+    for (QAction *action : menu->actions())
+        if (action->text() == "200%")
+            action->trigger();
+    QCOMPARE(view->getZoomLevel(), 2.0);
+    bestFit->trigger();
+    QVERIFY(view->isFitted());
+    emit menu->aboutToShow();
+    QVERIFY(bestFit->isChecked());
+
+    // The ⋮ menu, in eog's gear-menu order with the actions qView has.
+    QStringList keys;
+    for (QAction *action : bar.gearMenu()->actions()) {
+        if (action->isSeparator())
+            continue;
+        keys << (action->menu() ? action->menu()->menuAction()->data().toString()
+                                : action->data().toStringList().value(0));
+    }
+    QCOMPARE(keys,
+             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "options", "about" }));
+
+    // Nothing in the bar takes focus except the field, on click.
+    for (QToolButton *button : bar.findChildren<QToolButton *>()) {
+        QCOMPARE(button->focusPolicy(), Qt::NoFocus);
+        QVERIFY(!button->icon().isNull() || !button->text().isEmpty());
+    }
+    QCOMPARE(field->focusPolicy(), Qt::ClickFocus);
+    QVERIFY(!bar.isMovable());
+    QVERIFY(!bar.isFloatable());
+    QVERIFY(!bar.toggleViewAction()->isVisible());
+}
+
+void ViewBehaviourTests::zoomBarWithoutImage()
+{
+    view->closeImage();
+    QVZoomBar bar(view, nullptr);
+    QVERIFY(!bar.zoomField()->isEnabled());
+    QVERIFY(!bar.findChild<QToolButton *>("zoomInButton")->isEnabled());
+    QVERIFY(!bar.findChild<QToolButton *>("zoomOutButton")->isEnabled());
+    // Triggering the menu entries with nothing loaded does nothing harmful.
+    for (QAction *action : bar.zoomMenu()->actions())
+        action->trigger();
+    QVERIFY(load(smallPath));
+    QVERIFY(bar.zoomField()->isEnabled());
+    QCOMPARE(bar.zoomField()->text(), QString("100%"));
+    view->closeImage();
+    QVERIFY(!bar.zoomField()->isEnabled());
+    QVERIFY(bar.zoomField()->text().isEmpty());
 }
 
 int main(int argc, char *argv[])
