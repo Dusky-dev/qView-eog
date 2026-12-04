@@ -554,9 +554,27 @@ void QVGraphicsView::startDragOut()
         drag->setHotSpot(
                 QPoint(qRound(icon.width() / ratio / 2), qRound(icon.height() / ratio / 2)));
     }
-    // Copy or link only: a move would let the drop target take the file from under the viewer.
-    drag->exec(Qt::CopyAction | Qt::LinkAction, Qt::CopyAction);
+    // eog offers copy, move and link (and ask, which Qt has no action for), copy by default.
+    const Qt::DropAction action =
+            drag->exec(Qt::CopyAction | Qt::MoveAction | Qt::LinkAction, Qt::CopyAction);
     viewport()->setCursor(Qt::ArrowCursor);
+    dragOutFinished(path, action);
+}
+
+void QVGraphicsView::dragOutFinished(const QString &path, Qt::DropAction action)
+{
+    const auto removedIfGone = [this, path]() {
+        if (QFileInfo::exists(path))
+            return false;
+        // Only if the viewer is still showing that file.
+        if (getCurrentFileDetails().fileInfo.absoluteFilePath() == path)
+            emit currentFileRemoved();
+        return true;
+    };
+    if (removedIfGone() || action != Qt::MoveAction)
+        return;
+    // Some targets report the move as done before they have removed the source.
+    QTimer::singleShot(1000, this, [removedIfGone]() { removedIfGone(); });
 }
 
 QRectF QVGraphicsView::visibleViewportRect() const

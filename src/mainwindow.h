@@ -65,6 +65,11 @@ public:
 
     void deleteFile(bool permanent);
 
+    // The file on show was moved or removed by another program (for example a drag-out).
+    void currentFileRemoved();
+
+    void goToFileAfterRemoval();
+
     QString deleteFileLinuxFallback(const QString &path, bool putBack);
 
     void undoDelete();

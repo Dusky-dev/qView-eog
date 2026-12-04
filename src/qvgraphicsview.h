@@ -47,6 +47,11 @@ public:
     // Otherwise a left drag drags the file out to other programs, as in eog.
     bool isImageMovable() const;
 
+    // Called when a drag-out of `path` ends with `action`. If the drop target moved the file
+    // away, emits currentFileRemoved (now, or after a short wait for a target that finishes
+    // the move after the drop).
+    void dragOutFinished(const QString &path, Qt::DropAction action);
+
     void scaleExpensively();
     void makeUnscaled();
 
@@ -78,6 +83,9 @@ signals:
     void cancelSlideshow();
 
     void fileChanged();
+
+    // The file on show no longer exists, for example because a drag-out moved it.
+    void currentFileRemoved();
 
     void updatedLoadedPixmapItem();
 

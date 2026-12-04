@@ -56,6 +56,7 @@ private slots:
     void fullscreenEnlargesSmallImage();
     void toggleFitLeavesZoomAlone();
     void mainWindowEogKeys();
+    void dragOutMoveShowsNextFile();
 
 private:
     bool load(const QString &path);
@@ -317,7 +318,8 @@ void ViewBehaviourTests::eogZoomShortcuts()
 // Press and move past the drag distance; report whether a drag started and with what data.
 // Only on the offscreen platform, where QDrag::exec returns at once: the QDrag object is then
 // still alive (deleted later) straight after the move event.
-static bool dragFrom(QWidget *viewport, QStringList *urls, bool *hasImage)
+static bool dragFrom(QWidget *viewport, QStringList *urls, bool *hasImage,
+                     Qt::DropActions *actions = nullptr, Qt::DropAction *defaultAction = nullptr)
 {
     QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
     const QPoint far(500 + 3 * QApplication::startDragDistance(), 400);
@@ -333,6 +335,10 @@ static bool dragFrom(QWidget *viewport, QStringList *urls, bool *hasImage)
         for (const QUrl &url : mime->urls())
             *urls << url.toLocalFile();
         *hasImage = mime->hasImage();
+        if (actions)
+            *actions = drags.last()->supportedActions();
+        if (defaultAction)
+            *defaultAction = drags.last()->defaultAction();
     }
     QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, far);
     return started;
@@ -346,9 +352,14 @@ void ViewBehaviourTests::dragOutStartsWithUrlOnly()
     QVERIFY(!view->isImageMovable());
     QStringList urls;
     bool hasImage = true;
-    QVERIFY(dragFrom(view->viewport(), &urls, &hasImage));
+    Qt::DropActions actions;
+    Qt::DropAction defaultAction = Qt::IgnoreAction;
+    QVERIFY(dragFrom(view->viewport(), &urls, &hasImage, &actions, &defaultAction));
     QCOMPARE(urls, QStringList{ QFileInfo(largePath).absoluteFilePath() });
     QVERIFY(!hasImage);
+    // Like eog: copy, move or link, copy by default.
+    QCOMPARE(actions, Qt::CopyAction | Qt::MoveAction | Qt::LinkAction);
+    QCOMPARE(defaultAction, Qt::CopyAction);
     // The view did not pan or reload.
     QVERIFY(view->isFitted());
 }
@@ -811,6 +822,50 @@ void ViewBehaviourTests::mainWindowEogKeys()
     QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.05));
     QTest::keyClick(&window, Qt::Key_Minus, Qt::KeypadModifier);
     QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.0));
+    window.close();
+}
+
+void ViewBehaviourTests::dragOutMoveShowsNextFile()
+{
+    QTemporaryDir folder;
+    QTemporaryDir elsewhere;
+    QVERIFY(folder.isValid() && elsewhere.isValid());
+    const QString first = folder.filePath("a.png");
+    const QString second = folder.filePath("b.png");
+    QVERIFY(QFile::copy(smallPath, first));
+    QVERIFY(QFile::copy(smallPath, second));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(first);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QCOMPARE(current(), first);
+
+    // A copy or link leaves the file, and the viewer, as they were.
+    windowView->dragOutFinished(first, Qt::CopyAction);
+    QTest::qWait(50);
+    QCOMPARE(current(), first);
+
+    // The drop target moved the file away: show the next one, as after deleting it in qView.
+    spy.clear();
+    QVERIFY(QFile::rename(first, elsewhere.filePath("a.png")));
+    windowView->dragOutFinished(first, Qt::MoveAction);
+    QTRY_COMPARE(current(), second);
+
+    // A target that removes the file only after reporting the move is caught a moment later.
+    QVERIFY(QFile::rename(elsewhere.filePath("a.png"), first));
+    window.openFile(first);
+    QTRY_COMPARE(current(), first);
+    windowView->dragOutFinished(first, Qt::MoveAction);
+    QCOMPARE(current(), first);
+    QVERIFY(QFile::rename(first, elsewhere.filePath("a.png")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), second, 3000);
     window.close();
 }
 

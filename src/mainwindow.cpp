@@ -62,6 +62,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(graphicsView, &QVGraphicsView::updatedLoadedPixmapItem, this,
             &MainWindow::setWindowSize);
     connect(graphicsView, &QVGraphicsView::cancelSlideshow, this, &MainWindow::cancelSlideshow);
+    connect(graphicsView, &QVGraphicsView::currentFileRemoved, this,
+            &MainWindow::currentFileRemoved);
 
     // Initialize escape shortcut
     escShortcut = new QShortcut(Qt::Key_Escape, this);
@@ -885,15 +887,28 @@ void MainWindow::deleteFile(bool permanent)
         return;
     }
 
+    goToFileAfterRemoval();
+
+    if (!trashFilePath.isEmpty())
+        lastDeletedFiles.push({ trashFilePath, filePath });
+
+    disableActions();
+}
+
+void MainWindow::goToFileAfterRemoval()
+{
     auto afterDelete = qvApp->getSettingsManager().getInt(SettingsManager::Setting::AfterDelete);
     if (afterDelete > 1)
         nextFile();
     else if (afterDelete < 1)
         previousFile();
+}
 
-    if (!trashFilePath.isEmpty())
-        lastDeletedFiles.push({ trashFilePath, filePath });
-
+void MainWindow::currentFileRemoved()
+{
+    // As after deleting the file from qView: close it and show its neighbour.
+    graphicsView->closeImage();
+    goToFileAfterRemoval();
     disableActions();
 }
 
