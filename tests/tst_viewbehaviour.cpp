@@ -382,9 +382,10 @@ void ViewBehaviourTests::noDragOutWhenMovable()
 
 void ViewBehaviourTests::mainWindowFirstDisplay()
 {
-    // Through the real launch path (window sized to the first image), as eog 45.3 measured:
-    // an image that fits on screen opens at 100% in a view 10 px larger than the image, so it
-    // has a 5 px border on every side; a larger image is scaled to fit the window.
+    // Through the real launch path (window sized to the first image), as eog 50.4 measured on
+    // KDE Plasma: an image that fits on screen opens at 100% in a view 52 x 54 px larger than
+    // the image, so it has a 26 px border left and right and 27 px top and bottom; a larger
+    // image is scaled to fit the window.
     QString mediumPath = dir.filePath("medium.png");
     QImage medium(600, 400, QImage::Format_RGB32);
     medium.fill(Qt::white);
@@ -418,11 +419,11 @@ void ViewBehaviourTests::mainWindowFirstDisplay()
         QVERIFY(qAbs(rect.center().x() - viewport.center().x()) <= 1.0);
         QVERIFY(qAbs(rect.center().y() - viewport.center().y()) <= 1.0);
         const QSize screen = window.screen()->size();
-        const bool fitsOnScreen = 610 <= screen.width() * 0.85 && 410 <= screen.height() * 0.85;
+        const bool fitsOnScreen = 652 <= screen.width() * 0.85 && 454 <= screen.height() * 0.85;
         if (path == mediumPath && fitsOnScreen) {
             QCOMPARE(windowView->getZoomLevel(), 1.0);
-            QCOMPARE(windowView->viewport()->size(), QSize(610, 410));
-            QVERIFY(qAbs(rect.left() - 5) <= 0.5 && qAbs(rect.top() - 5) <= 0.5);
+            QCOMPARE(windowView->viewport()->size(), QSize(652, 454));
+            QVERIFY(qAbs(rect.left() - 26) <= 0.5 && qAbs(rect.top() - 27) <= 0.5);
         } else if (path == largePath) {
             // Within 85% of the screen, touching the view on its limiting side.
             // (eog's 360x350 minimum wins on a very small screen, as in eog.)
@@ -794,6 +795,7 @@ void ViewBehaviourTests::toggleFitLeavesZoomAlone()
 void ViewBehaviourTests::mainWindowEogKeys()
 {
     MainWindow window;
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     // Window shortcuts fire only in the active window.
@@ -829,7 +831,6 @@ void ViewBehaviourTests::mainWindowEogKeys()
     QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.05));
     QTest::keyClick(&window, Qt::Key_Minus, Qt::KeypadModifier);
     QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.0));
-    window.close();
 }
 
 void ViewBehaviourTests::dragOutMoveShowsNextFile()

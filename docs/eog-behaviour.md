@@ -130,7 +130,7 @@ No row is slower beyond run-to-run noise.
 | Step | 5% per notch or key, at least one percentage point | `QVZoom::steppedZoom`, `scalefactor` default 5 |
 | Anchor | point under the cursor stays put; smaller-than-view axes are centred; no gaps at edges | `QVGraphicsView::placeImage` |
 | Fit | no margin, as eog's `zoom_fit_scale`; no upscaling in a window; fullscreen upscales | `QVZoom::fitZoom`, `fitInViewMarginless` |
-| First display | window sized like `eog_window_obtain_desired_size`: image + 10 px (measured), at most 85% of the screen, at least 360x350; an image that fits opens at 100% with a 5 px border | `MainWindow::setWindowSize` |
+| First display | window sized like `eog_window_obtain_desired_size`: image + 52 x 54 px (measured from eog 50.4 on KDE Plasma, Wayland), at most 85% of the screen, at least 360x350; an image that fits opens at 100% with a 26 px border left and right and 27 px top and bottom. As in eog, only the window of a launch with an image is sized; opening another file keeps the window size | `MainWindow::setWindowSize` |
 | Resize | fitted stays fitted; zoomed keeps its zoom | `resizeEvent` |
 | Panning | every pan is clamped so no gap opens at an edge; the middle button pans (it used to reset the zoom) | `keepImageInView`, `mousePressEvent` |
 | Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy, move or link; copy by default). In wheel-scrolls mode a left drag always drags out, as eog | `mousePressEvent`, `startDragOut` |
@@ -161,7 +161,15 @@ No row is slower beyond run-to-run noise.
   number within noise (for example first load 89–101 ms against 90–94 ms, zoom repaint
   1.05–1.09 ms against 1.06–1.25 ms, peak memory the same).
 - eog 45.3 itself, run headless (Xvfb 1920x1080, openbox): small images open at 100% with
-  a 5 px border; large ones fill a window of at most 85% of the screen.
+  a 5 px border; large ones fill a window of at most 85% of the screen. On a real desktop the
+  border is larger: the user's eog 50.4 on KDE Plasma (Wayland) shows 26 px left and right
+  and 27 px top and bottom around a 725 x 656 image, which is what qeog now uses. The figure
+  comes from GTK's window allocation (eog's `deco = window - view`), so it may differ with
+  another GTK theme; it could not be re-measured here, because the installed eog has no
+  debug output.
+- Under headless Weston (`QT_QPA_PLATFORM=wayland`), the suite passes apart from
+  `mainWindowEogKeys`, which fails the same way before and after this change: key clicks
+  do not reach the window's shortcuts there. The keys work on the user's KDE Wayland desktop.
 - Rotated, mirrored and flipped, animated GIF and SVG images; the whole behaviour suite
   also passes with `QT_SCALE_FACTOR=2`.
 - No two default shortcuts share a key.

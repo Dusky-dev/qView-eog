@@ -541,11 +541,14 @@ void MainWindow::updateWindowFilePath()
 }
 
 namespace {
-// eog sizes its first window to the image plus its own chrome (eog_window_obtain_desired_size).
-// Measured on eog 45.3 under openbox, the image view then ends up 10 px larger than the image
-// in each direction, giving the thin black border it shows around an image that fits on
-// screen. That comes from GTK's layout, not from a constant in eog's source.
-constexpr int eogWindowSlack = 10;
+// eog sizes its first window to the image plus "decoration", which it measures as the GTK
+// window's allocation minus the image view's (eog_window_obtain_desired_size). On a real
+// desktop that difference is larger than the header bar alone, so the view ends up larger
+// than the image and an image that fits opens at 100% with a black border. Measured from
+// eog 50.4 on KDE Plasma (Wayland): 26 px left and right, 27 px top and bottom. (Under a
+// headless X server without a compositor, eog 45.3 gave only 5 px.) It comes from GTK, not
+// from a constant in eog's source.
+const QSize eogWindowSlack(52, 54);
 // eog's EOG_WINDOW_MIN_WIDTH / EOG_WINDOW_MIN_HEIGHT.
 constexpr int eogMinWindowWidth = 360;
 constexpr int eogMinWindowHeight = 350;
@@ -602,7 +605,7 @@ void MainWindow::setWindowSize()
     // Like eog, the maximum is for the whole window, so the image gets what is left after the
     // menu bar and the slack.
     const QSize maxWindowSize = ((screenSize * maxWindowResizedPercentage).boundedTo(hardLimitSize)
-                                 - extraWidgetsSize - QSize(eogWindowSlack, eogWindowSlack))
+                                 - extraWidgetsSize - eogWindowSlack)
                                         .expandedTo(QSize(1, 1));
 
     if (imageSize.width() < minWindowSize.width() && imageSize.height() < minWindowSize.height()) {
@@ -620,8 +623,8 @@ void MainWindow::setWindowSize()
         imageSize = minimumImageSize;
 #endif
 
-    // Like eog: a few pixels of slack around the image, and never smaller than eog's minimum.
-    const QSize windowSize = (imageSize + QSize(eogWindowSlack, eogWindowSlack) + extraWidgetsSize)
+    // Like eog: some slack around the image, and never smaller than eog's minimum.
+    const QSize windowSize = (imageSize + eogWindowSlack + extraWidgetsSize)
                                      .expandedTo(QSize(eogMinWindowWidth, eogMinWindowHeight))
                                      .boundedTo(hardLimitSize + extraWidgetsSize);
 
