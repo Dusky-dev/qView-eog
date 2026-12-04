@@ -133,6 +133,14 @@ private:
     // view, centre the image on axes where it is smaller, and never leave a gap at an edge.
     void placeImage(const QPointF &scenePos, const QPointF &viewPos);
 
+    // Clamp the current position like eog's scroll_to: centre on axes where the image is
+    // smaller than the view, and never leave a gap at an edge.
+    void keepImageInView();
+
+    // Move the image's leading edges to anchoredStart (relative to the visible area), then
+    // apply the same constraint.
+    void moveImageStartTo(const QPointF &anchoredStart);
+
     void startDragOut();
 
     QGraphicsPixmapItem *loadedPixmapItem;
@@ -168,5 +176,9 @@ private:
     // mouse moves far enough.
     bool dragOutPending;
     QPoint dragOutStart;
+
+    // A middle-button pan in progress, as in eog.
+    bool middlePanning;
+    QPoint middlePanLast;
 };
 #endif // QVGRAPHICSVIEW_H

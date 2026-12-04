@@ -47,6 +47,8 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
     mousePressPosition = QPoint();
     dragOutPending = false;
     dragOutStart = QPoint();
+    middlePanning = false;
+    middlePanLast = QPoint();
 
     zoomBasisScaleFactor = 1.0;
 
@@ -187,11 +189,25 @@ void QVGraphicsView::mousePressEvent(QMouseEvent *event)
         }
     }
 
+    // Like eog, the middle button pans an image larger than the view (and does nothing
+    // otherwise).
+    if (event->button() == Qt::MiddleButton) {
+        if (getCurrentFileDetails().isPixmapLoaded && isImageMovable()) {
+            middlePanning = true;
+            middlePanLast = event->pos();
+            viewport()->setCursor(Qt::ClosedHandCursor);
+        }
+        event->accept();
+        return;
+    }
+
     // Like eog: a left drag pans an image larger than the view, and otherwise drags the file
-    // out. Don't pass the press on, so the view doesn't start a hand-drag that would never
-    // see its release once the drag-out takes over.
+    // out. When the wheel scrolls instead of zooming, eog's plain left drag never pans, so it
+    // always drags the file out. Don't pass the press on, so the view doesn't start a
+    // hand-drag that would never see its release once the drag-out takes over.
+    const bool wheelScrolls = qvGetSettingInt(ScrollZoom) == 2;
     if (event->button() == Qt::LeftButton && getCurrentFileDetails().isPixmapLoaded
-        && !isImageMovable()) {
+        && (!isImageMovable() || wheelScrolls)) {
         dragOutPending = true;
         dragOutStart = event->pos();
         event->accept();
@@ -203,6 +219,16 @@ void QVGraphicsView::mousePressEvent(QMouseEvent *event)
 
 void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
 {
+    if (middlePanning) {
+        const QPoint delta = event->pos() - middlePanLast;
+        middlePanLast = event->pos();
+        horizontalScrollBar()->setValue(horizontalScrollBar()->value()
+                                        - delta.x() * (isRightToLeft() ? -1 : 1));
+        verticalScrollBar()->setValue(verticalScrollBar()->value() - delta.y());
+        keepImageInView();
+        return;
+    }
+
     if (dragOutPending) {
         if (!event->buttons().testFlag(Qt::LeftButton)) {
             dragOutPending = false;
@@ -231,10 +257,19 @@ void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
     }
 
     QGraphicsView::mouseMoveEvent(event);
+    // A left-drag pan clamps like eog's scroll_to.
+    if (event->buttons().testFlag(Qt::LeftButton))
+        keepImageInView();
 }
 
 void QVGraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (middlePanning && event->button() == Qt::MiddleButton) {
+        middlePanning = false;
+        viewport()->setCursor(Qt::ArrowCursor);
+        event->accept();
+        return;
+    }
     dragOutPending = false;
     mousePressButton = Qt::NoButton;
     mousePressModifiers = Qt::NoModifier;
@@ -327,6 +362,8 @@ void QVGraphicsView::wheelEvent(QWheelEvent *event)
 
         lastScrollRoundingError = roundedScrollDelta - targetScrollDelta;
 
+        // eog's scroll_to clamps: scrolling never pulls an image edge inside the view.
+        keepImageInView();
         return;
     }
 
@@ -540,7 +577,21 @@ void QVGraphicsView::placeImage(const QPointF &scenePos, const QPointF &viewPos)
     const QPointF anchorNow = toViewport.map(scenePos);
 
     // Where the image would start if the anchor point stayed under viewPos.
-    const QPointF anchoredStart = imageRect.topLeft() + (viewPos - anchorNow) - visible.topLeft();
+    moveImageStartTo(imageRect.topLeft() + (viewPos - anchorNow) - visible.topLeft());
+}
+
+void QVGraphicsView::keepImageInView()
+{
+    if (!getCurrentFileDetails().isPixmapLoaded)
+        return;
+    const QRectF imageRect = viewportTransform().mapRect(loadedPixmapItem->sceneBoundingRect());
+    moveImageStartTo(imageRect.topLeft() - visibleViewportRect().topLeft());
+}
+
+void QVGraphicsView::moveImageStartTo(const QPointF &anchoredStart)
+{
+    const QRectF visible = visibleViewportRect();
+    const QRectF imageRect = viewportTransform().mapRect(loadedPixmapItem->sceneBoundingRect());
 
     const qreal targetX = visible.left()
             + QVZoom::constrainedImageStart(imageRect.width(), visible.width(), anchoredStart.x());

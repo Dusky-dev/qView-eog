@@ -43,6 +43,9 @@ private slots:
     void noDragOutWhenMovable();
     void mainWindowFirstDisplay();
     void fittedImageIsNeverMovable();
+    void panningNeverLeavesGap();
+    void middleButtonIgnoredWhenNotMovable();
+    void wheelScrollModeLeftDragDragsOut();
     void mainWindowDoubleClickAndMiddleButton();
     void migratesOnlyUpstreamDefaults();
     void noDuplicateDefaultShortcuts();
@@ -444,11 +447,19 @@ void ViewBehaviourTests::mainWindowDoubleClickAndMiddleButton()
     window.openFile(largePath);
     QVERIFY(!spy.isEmpty() || spy.wait(10000));
 
-    // Middle button still resets the zoom (qView behaviour; eog pans instead).
+    // Middle button pans like eog (it no longer resets the zoom).
     windowView->setZoomLevel(1.0);
-    QTest::mousePress(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(100, 100));
-    QTest::mouseRelease(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(100, 100));
-    QVERIFY(windowView->isFitted());
+    const int before = windowView->horizontalScrollBar()->value();
+    QTest::mousePress(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(300, 200));
+    QMouseEvent move(QEvent::MouseMove, QPointF(250, 200),
+                     QPointF(windowView->viewport()->mapToGlobal(QPoint(250, 200))), Qt::NoButton,
+                     Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(windowView->viewport(), &move);
+    QTest::mouseRelease(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(250, 200));
+    QCOMPARE(windowView->horizontalScrollBar()->value(), before + 50);
+    QVERIFY(!windowView->isFitted());
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    windowView->resetScale();
 
     // Double-click on a fitted (not movable) image still toggles fullscreen.
     QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
@@ -623,6 +634,85 @@ void ViewBehaviourTests::fullscreenEnlargesSmallImage()
     QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
     QTRY_COMPARE(windowView->getZoomLevel(), 1.0);
     window.close();
+}
+
+// Image edges relative to the viewport: true if no gap shows on an axis the image covers.
+static bool noGaps(QVGraphicsView *view)
+{
+    const QRectF rect = view->viewportTransform().mapRect(view->scene()->itemsBoundingRect());
+    const QRectF viewport = view->viewport()->rect();
+    const bool xOk = rect.width() <= viewport.width()
+            ? qAbs(rect.center().x() - viewport.center().x()) <= 1.0
+            : rect.left() <= 0.5 && rect.right() >= viewport.right() - 0.5;
+    const bool yOk = rect.height() <= viewport.height()
+            ? qAbs(rect.center().y() - viewport.center().y()) <= 1.0
+            : rect.top() <= 0.5 && rect.bottom() >= viewport.bottom() - 0.5;
+    return xOk && yOk;
+}
+
+void ViewBehaviourTests::panningNeverLeavesGap()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QWidget *viewport = view->viewport();
+    // Left-drag far past the edge, in several moves.
+    QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
+    for (int i = 1; i <= 20; i++) {
+        const QPoint p(500 + i * 300, 400 + i * 300);
+        QMouseEvent move(QEvent::MouseMove, QPointF(p), QPointF(viewport->mapToGlobal(p)),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &move);
+        QVERIFY(noGaps(view));
+    }
+    QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(6500, 6400));
+    // Wheel-scroll far the other way (Ctrl + wheel scrolls vertically, Shift sideways).
+    for (int i = 0; i < 200; i++) {
+        wheel(QPoint(500, 400), -120, Qt::ControlModifier);
+        wheel(QPoint(500, 400), -120, Qt::ShiftModifier);
+    }
+    QVERIFY(noGaps(view));
+    // Middle-drag too.
+    QTest::mousePress(viewport, Qt::MiddleButton, Qt::NoModifier, QPoint(500, 400));
+    QMouseEvent move(QEvent::MouseMove, QPointF(9000, 9000),
+                     QPointF(viewport->mapToGlobal(QPoint(9000, 9000))), Qt::NoButton,
+                     Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &move);
+    QTest::mouseRelease(viewport, Qt::MiddleButton, Qt::NoModifier, QPoint(9000, 9000));
+    QVERIFY(noGaps(view));
+    QCOMPARE(view->getZoomLevel(), 1.0);
+}
+
+void ViewBehaviourTests::middleButtonIgnoredWhenNotMovable()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(!view->isImageMovable());
+    const int x = view->horizontalScrollBar()->value();
+    QTest::mousePress(view->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(300, 200));
+    QMouseEvent move(QEvent::MouseMove, QPointF(100, 100),
+                     QPointF(view->viewport()->mapToGlobal(QPoint(100, 100))), Qt::NoButton,
+                     Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(view->viewport(), &move);
+    QTest::mouseRelease(view->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(100, 100));
+    QCOMPARE(view->horizontalScrollBar()->value(), x);
+    QVERIFY(view->isFitted());
+}
+
+void ViewBehaviourTests::wheelScrollModeLeftDragDragsOut()
+{
+    if (QGuiApplication::platformName() != "offscreen")
+        QSKIP("A drag needs a real pointer except on the offscreen platform");
+    QSettings().setValue("options/scrollzoom", 2);
+    qvApp->getSettingsManager().loadSettings();
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QVERIFY(view->isImageMovable());
+    QStringList urls;
+    bool hasImage = true;
+    // eog never pans with a plain left drag when the wheel scrolls: the file is dragged out.
+    const bool started = dragFrom(view->viewport(), &urls, &hasImage);
+    QSettings().remove("options/scrollzoom");
+    qvApp->getSettingsManager().loadSettings();
+    QVERIFY(started);
 }
 
 int main(int argc, char *argv[])
