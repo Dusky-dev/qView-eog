@@ -3,6 +3,7 @@
 
 #include <QToolBar>
 
+class QLabel;
 class QLineEdit;
 class QMenu;
 class QToolButton;
@@ -24,10 +25,23 @@ public:
     QMenu *zoomMenu() const { return levelMenu; }
     QMenu *gearMenu() const { return menu; }
 
+    // The title and the window buttons, for a window without the system title bar.
+    void setWindowControls(bool on);
+    bool hasWindowControls() const { return windowControls; }
+    // Shown shortened with "…" when it doesn't fit; the tooltip then has all of it.
+    void setTitle(const QString &title);
+    void setMaximizedLook(bool maximized);
+    // The narrowest the bar can be with every control in view (the title gets 60 px).
+    int controlsMinimumWidth() const;
+    QLabel *titleLabel() const { return title; }
+
 signals:
     void fullscreenRequested();
     // A ⋮ menu entry (a clone of a qView action) was chosen.
     void menuActionTriggered(QAction *action);
+    void minimizeRequested();
+    void maximizeToggleRequested();
+    void closeRequested();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -39,6 +53,16 @@ private:
     QToolButton *zoomOut = nullptr;
     QMenu *levelMenu = nullptr;
     QMenu *menu = nullptr;
+
+    void updateTitleText();
+
+    bool windowControls = false;
+    QString fullTitle;
+    QLabel *title = nullptr;
+    QToolButton *maximizeButton = nullptr;
+    QAction *spacerAction = nullptr;
+    QAction *titleAction = nullptr;
+    QList<QAction *> windowActions;
 };
 
 #endif // QVZOOMBAR_H

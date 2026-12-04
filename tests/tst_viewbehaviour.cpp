@@ -18,6 +18,8 @@
 #include "qvzoombar.h"
 #include "qvinfodialog.h"
 #include "qvwelcomedialog.h"
+#include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMenu>
 #include <QToolButton>
@@ -78,6 +80,7 @@ private slots:
     void zoomBarLimitsLikeEog();
     void mainWindowZoomBar();
     void mainWindowZoomBarKeys();
+    void zoomBarWindowControls();
     void newWindowFirstShowSize_data();
     void newWindowFirstShowSize();
     void newWindowShowsAfterFailedLoad_data();
@@ -1461,6 +1464,82 @@ void ViewBehaviourTests::mainWindowZoomBarKeys()
     QTest::keyClicks(field, "37");
     windowView->setFocus(Qt::MouseFocusReason);
     QTRY_COMPARE(field->text(), QVZoom::formatPercent(before));
+}
+
+void ViewBehaviourTests::zoomBarWindowControls()
+{
+    // The system title bar is off by default: the bar carries the title and window buttons.
+    QCOMPARE(qvApp->getSettingsManager().getBool(SettingsManager::Setting::SystemTitleBar), false);
+
+    QVZoomBar bar(view, nullptr);
+    QVERIFY(!bar.hasWindowControls());
+    auto *close = bar.findChild<QToolButton *>("closeButton");
+    QVERIFY(!close || close->isHidden());
+
+    bar.setWindowControls(true);
+    QVERIFY(bar.hasWindowControls());
+    const QString title = QString(300, 'x') + ".png";
+    bar.setTitle(title);
+    const int minimumWidth = bar.controlsMinimumWidth();
+    bar.setTitle("a.png");
+    QCOMPARE(bar.controlsMinimumWidth(), minimumWidth);
+    bar.setTitle(title);
+    bar.resize(minimumWidth, bar.sizeHint().height());
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+    // Left to right, as eog's header bar with the window buttons at the end.
+    QList<QWidget *> shown;
+    for (QWidget *child : bar.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        if (child->isVisible() && child->objectName() != "qt_toolbar_ext_button")
+            shown.append(child);
+    std::sort(shown.begin(), shown.end(), [](QWidget *a, QWidget *b) { return a->x() < b->x(); });
+    QStringList names;
+    for (QWidget *child : shown)
+        names << (QString(child->metaObject()->className()) == "QToolBarSeparator"
+                          ? QString("separator")
+                          : child->objectName());
+    QCOMPARE(names,
+             QStringList({ "zoomOutButton", "zoomField", "zoomInButton", "titleLabel",
+                           "fullscreenButton", "gearButton", "separator", "minimizeButton",
+                           "maximizeButton", "closeButton" }));
+
+    // At the minimum width the title shortens and every control stays in the bar.
+    QLabel *label = bar.titleLabel();
+    QVERIFY(label);
+    QCOMPARE(label->objectName(), QString("titleLabel"));
+    QTRY_VERIFY(label->text().endsWith(QString::fromUtf8("…")));
+    QCOMPARE(label->toolTip(), title);
+    for (QWidget *child : shown)
+        if (child != label)
+            QVERIFY2(bar.rect().contains(child->geometry()), qPrintable(child->objectName()));
+    // The title keeps its 60 px.
+    QVERIFY2(label->width() >= 60, qPrintable(QString::number(label->width())));
+    QCOMPARE(label->font().weight(), bar.font().weight());
+    QVERIFY(label->testAttribute(Qt::WA_TransparentForMouseEvents));
+    bar.setTitle("a.png");
+    QTRY_COMPARE(label->text(), QString("a.png"));
+
+    auto *maximize = bar.findChild<QToolButton *>("maximizeButton");
+    bar.setMaximizedLook(true);
+    QCOMPARE(maximize->toolTip(), QString("Restore"));
+    bar.setMaximizedLook(false);
+    QCOMPARE(maximize->toolTip(), QString("Maximize"));
+
+    QSignalSpy minimizeSpy(&bar, &QVZoomBar::minimizeRequested);
+    QSignalSpy maximizeSpy(&bar, &QVZoomBar::maximizeToggleRequested);
+    QSignalSpy closeSpy(&bar, &QVZoomBar::closeRequested);
+    QTest::mouseClick(bar.findChild<QToolButton *>("minimizeButton"), Qt::LeftButton);
+    QTest::mouseClick(maximize, Qt::LeftButton);
+    QTest::mouseClick(bar.findChild<QToolButton *>("closeButton"), Qt::LeftButton);
+    QCOMPARE(minimizeSpy.count(), 1);
+    QCOMPARE(maximizeSpy.count(), 1);
+    QCOMPARE(closeSpy.count(), 1);
+
+    bar.setWindowControls(false);
+    // QToolBar hides an action's widget at its next layout.
+    QTRY_VERIFY(bar.findChild<QToolButton *>("closeButton")->isHidden());
+    QTRY_VERIFY(label->isHidden());
 }
 
 namespace {

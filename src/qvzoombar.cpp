@@ -8,6 +8,8 @@
 #include <QFontMetrics>
 #include <QIcon>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
@@ -47,6 +49,18 @@ QIcon chevronIcon(const QColor &color)
     painter.drawPolyline(QPolygonF({ QPointF(4, 6), QPointF(8, 10), QPointF(12, 6) }));
     return QIcon(pixmap);
 }
+
+// The title takes the space the controls leave, whatever its text: a long one is shortened,
+// never pushes a button into the toolbar's overflow menu.
+class TitleLabel : public QLabel
+{
+public:
+    using QLabel::QLabel;
+    QSize sizeHint() const override { return { 1, QLabel::sizeHint().height() }; }
+    QSize minimumSizeHint() const override { return { 1, QLabel::minimumSizeHint().height() }; }
+};
+
+constexpr int titleMinimumWidth = 60;
 } // namespace
 
 QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), view(view)
@@ -118,7 +132,18 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
 
     auto *spacer = new QWidget(this);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    addWidget(spacer);
+    spacerAction = addWidget(spacer);
+
+    // eog's title, in the spacer's place when the bar is the window's title bar.
+    title = new TitleLabel(this);
+    title->setObjectName("titleLabel");
+    title->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    title->setAlignment(Qt::AlignCenter);
+    // Presses reach the bar (moving the window).
+    title->setAttribute(Qt::WA_TransparentForMouseEvents);
+    title->installEventFilter(this);
+    titleAction = addWidget(title);
+    titleAction->setVisible(false);
 
     auto *fullscreenButton =
             makeButton(this, "fullscreenButton", "view-fullscreen", QString::fromUtf8("⛶"),
@@ -154,6 +179,22 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     });
     addWidget(gearButton);
 
+    windowActions << addSeparator();
+    auto *minimizeButton =
+            makeButton(this, "minimizeButton", "window-minimize", "_", tr("Minimize"));
+    connect(minimizeButton, &QToolButton::clicked, this, &QVZoomBar::minimizeRequested);
+    windowActions << addWidget(minimizeButton);
+    maximizeButton = makeButton(this, "maximizeButton", "window-maximize", QString::fromUtf8("□"),
+                                tr("Maximize"));
+    connect(maximizeButton, &QToolButton::clicked, this, &QVZoomBar::maximizeToggleRequested);
+    windowActions << addWidget(maximizeButton);
+    auto *closeButton =
+            makeButton(this, "closeButton", "window-close", QString::fromUtf8("×"), tr("Close"));
+    connect(closeButton, &QToolButton::clicked, this, &QVZoomBar::closeRequested);
+    windowActions << addWidget(closeButton);
+    for (QAction *action : qAsConst(windowActions))
+        action->setVisible(false);
+
     zoomOut = zoomOutButton;
     zoomIn = zoomInButton;
     const auto updateEnabled = [this]() { setZoomLevel(this->view->getZoomLevel()); };
@@ -166,6 +207,65 @@ QVZoomBar::~QVZoomBar()
 {
     // The menu's clones are registered with the action manager; drop them before they go.
     qvApp->getActionManager().untrackClonedActions(menu);
+}
+
+void QVZoomBar::setWindowControls(bool on)
+{
+    windowControls = on;
+    spacerAction->setVisible(!on);
+    titleAction->setVisible(on);
+    for (QAction *action : qAsConst(windowActions))
+        action->setVisible(on);
+}
+
+void QVZoomBar::setTitle(const QString &text)
+{
+    fullTitle = text;
+    updateTitleText();
+}
+
+void QVZoomBar::updateTitleText()
+{
+    const QString shown =
+            title->fontMetrics().elidedText(fullTitle, Qt::ElideRight, title->width());
+    title->setText(shown);
+    title->setToolTip(shown == fullTitle ? QString() : fullTitle);
+}
+
+void QVZoomBar::setMaximizedLook(bool maximized)
+{
+    const QString iconName = maximized ? "window-restore" : "window-maximize";
+    const QIcon icon = QIcon::fromTheme(iconName + "-symbolic", QIcon::fromTheme(iconName));
+    if (icon.isNull())
+        maximizeButton->setText(maximized ? QString::fromUtf8("❐") : QString::fromUtf8("□"));
+    else
+        maximizeButton->setIcon(icon);
+    maximizeButton->setToolTip(maximized ? tr("Restore") : tr("Maximize"));
+}
+
+int QVZoomBar::controlsMinimumWidth() const
+{
+    const QMargins layoutMargins = layout()->contentsMargins();
+    const QMargins ownMargins = contentsMargins();
+    int width =
+            layoutMargins.left() + layoutMargins.right() + ownMargins.left() + ownMargins.right();
+    int count = 0;
+    const auto barActions = actions();
+    for (QAction *action : barActions) {
+        if (!action->isVisible())
+            continue;
+        QWidget *widget = widgetForAction(action);
+        if (!widget)
+            continue;
+        // As a layout sizes it: the hint within the widget's own limits (the field is fixed).
+        width += widget == title ? titleMinimumWidth
+                                 : widget->sizeHint()
+                                           .expandedTo(widget->minimumSize())
+                                           .boundedTo(widget->maximumSize())
+                                           .width();
+        ++count;
+    }
+    return width + layout()->spacing() * qMax(0, count - 1);
 }
 
 void QVZoomBar::setZoomLevel(qreal level)
@@ -186,6 +286,8 @@ void QVZoomBar::setZoomLevel(qreal level)
 
 bool QVZoomBar::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == title && event->type() == QEvent::Resize)
+        updateTitleText();
     // While typing, Escape belongs to the field, not to the window's Escape shortcut.
     if (watched == field && event->type() == QEvent::ShortcutOverride
         && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape

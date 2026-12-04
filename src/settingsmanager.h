@@ -30,6 +30,7 @@ public:
         MenuBarEnabled,
         FullScreenDetails,
         CtrlDragWindow,
+        SystemTitleBar,
         // Image settings
         FilteringEnabled,
         ScalingEnabled,
