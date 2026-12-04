@@ -14,6 +14,8 @@
 #include <QtMath>
 #include <QGestureEvent>
 #include <QScrollBar>
+#include <QDrag>
+#include <QApplication>
 
 QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
 {
@@ -43,6 +45,8 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
     mousePressButton = Qt::MouseButton::NoButton;
     mousePressModifiers = Qt::KeyboardModifier::NoModifier;
     mousePressPosition = QPoint();
+    dragOutPending = false;
+    dragOutStart = QPoint();
 
     zoomBasisScaleFactor = 1.0;
 
@@ -83,12 +87,21 @@ void QVGraphicsView::resizeEvent(QResizeEvent *event)
 
 void QVGraphicsView::dropEvent(QDropEvent *event)
 {
+    // Never reload from a drag this view started itself.
+    if (event->source() == this) {
+        event->ignore();
+        return;
+    }
     QGraphicsView::dropEvent(event);
     loadMimeData(event->mimeData());
 }
 
 void QVGraphicsView::dragEnterEvent(QDragEnterEvent *event)
 {
+    if (event->source() == this) {
+        event->ignore();
+        return;
+    }
     QGraphicsView::dragEnterEvent(event);
     if (event->mimeData()->hasUrls()) {
         event->acceptProposedAction();
@@ -97,6 +110,10 @@ void QVGraphicsView::dragEnterEvent(QDragEnterEvent *event)
 
 void QVGraphicsView::dragMoveEvent(QDragMoveEvent *event)
 {
+    if (event->source() == this) {
+        event->ignore();
+        return;
+    }
     QGraphicsView::dragMoveEvent(event);
     event->acceptProposedAction();
 }
@@ -170,11 +187,35 @@ void QVGraphicsView::mousePressEvent(QMouseEvent *event)
         }
     }
 
+    // Like eog: a left drag pans an image larger than the view, and otherwise drags the file
+    // out. Don't pass the press on, so the view doesn't start a hand-drag that would never
+    // see its release once the drag-out takes over.
+    if (event->button() == Qt::LeftButton && getCurrentFileDetails().isPixmapLoaded
+        && !isImageMovable()) {
+        dragOutPending = true;
+        dragOutStart = event->pos();
+        event->accept();
+        return;
+    }
+
     QGraphicsView::mousePressEvent(event);
 }
 
 void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
 {
+    if (dragOutPending) {
+        if (!event->buttons().testFlag(Qt::LeftButton)) {
+            dragOutPending = false;
+        } else {
+            if ((event->pos() - dragOutStart).manhattanLength()
+                >= QApplication::startDragDistance()) {
+                dragOutPending = false;
+                startDragOut();
+            }
+            return;
+        }
+    }
+
     if (mousePressButton == Qt::LeftButton) {
         if (mousePressModifiers.testFlag(Qt::ControlModifier)
             && !event->modifiers().testFlag(Qt::ControlModifier)) {
@@ -194,6 +235,7 @@ void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
 
 void QVGraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
+    dragOutPending = false;
     mousePressButton = Qt::NoButton;
     mousePressModifiers = Qt::NoModifier;
     QGraphicsView::mouseReleaseEvent(event);
@@ -422,6 +464,46 @@ void QVGraphicsView::zoom(qreal scaleFactor, const QPoint &pos)
 
     if (qvGetSettingBool(ScalingEnabled))
         expensiveScaleTimerNew->start();
+}
+
+bool QVGraphicsView::isImageMovable() const
+{
+    if (!getCurrentFileDetails().isPixmapLoaded)
+        return false;
+    const QRectF imageRect = viewportTransform().mapRect(loadedPixmapItem->sceneBoundingRect());
+    const QRectF visible = visibleViewportRect();
+    // Half a pixel of slack so rounding at the fitted size doesn't count as movable.
+    return imageRect.width() > visible.width() + 0.5 || imageRect.height() > visible.height() + 0.5;
+}
+
+void QVGraphicsView::startDragOut()
+{
+    const QString path = getCurrentFileDetails().fileInfo.absoluteFilePath();
+    if (path.isEmpty() || !QFileInfo::exists(path))
+        return;
+
+    // Only the file's URL, as eog sends; no image data.
+    auto *mimeData = new QMimeData();
+    mimeData->setUrls({ QUrl::fromLocalFile(path) });
+
+    // Thumbnail icon from what is already on screen, so a huge image is not rescaled whole.
+    QPixmap source = loadedPixmapItem->pixmap();
+    const qreal ratio = devicePixelRatioF();
+    const QSize iconSize = QSize(128, 128) * ratio;
+    if (source.width() > iconSize.width() * 4 || source.height() > iconSize.height() * 4)
+        source = source.scaled(iconSize * 4, Qt::KeepAspectRatio, Qt::FastTransformation);
+    QPixmap icon = source.scaled(iconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    icon.setDevicePixelRatio(ratio);
+
+    auto *drag = new QDrag(this);
+    drag->setMimeData(mimeData);
+    if (!icon.isNull()) {
+        drag->setPixmap(icon);
+        drag->setHotSpot(QPoint(qRound(icon.width() / ratio / 2), qRound(icon.height() / ratio / 2)));
+    }
+    // Copy or link only: a move would let the drop target take the file from under the viewer.
+    drag->exec(Qt::CopyAction | Qt::LinkAction, Qt::CopyAction);
+    viewport()->setCursor(Qt::ArrowCursor);
 }
 
 QRectF QVGraphicsView::visibleViewportRect() const

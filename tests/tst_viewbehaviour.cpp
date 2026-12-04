@@ -28,6 +28,8 @@ private slots:
     void smallImageStaysCentred();
     void fittedImageRefitsOnResize();
     void zoomedImageKeepsZoomOnResize();
+    void movableOnlyWhenLargerThanView();
+    void leftDragPansZoomedImage();
 
 private:
     bool load(const QString &path);
@@ -203,6 +205,30 @@ void ViewBehaviourTests::zoomedImageKeepsZoomOnResize()
     // No gap at the edges: a 4000 px wide image at 100% covers the view.
     const QRectF rect = imageRectInViewport();
     QVERIFY(rect.left() <= 0.5 && rect.right() >= view->viewport()->width() - 0.5);
+}
+
+void ViewBehaviourTests::movableOnlyWhenLargerThanView()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(!view->isImageMovable());
+    view->setZoomLevel(1.0);
+    QVERIFY(view->isImageMovable());
+    QVERIFY(load(smallPath));
+    QVERIFY(!view->isImageMovable());
+}
+
+void ViewBehaviourTests::leftDragPansZoomedImage()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const int before = view->horizontalScrollBar()->value();
+    QWidget *viewport = view->viewport();
+    QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
+    QMouseEvent move(QEvent::MouseMove, QPointF(400, 400), QPointF(viewport->mapToGlobal(QPoint(400, 400))),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &move);
+    QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(400, 400));
+    QCOMPARE(view->horizontalScrollBar()->value(), before + 100);
 }
 
 int main(int argc, char *argv[])

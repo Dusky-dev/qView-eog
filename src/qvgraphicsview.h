@@ -39,6 +39,10 @@ public:
     void setZoomLevel(qreal level, const QPoint &pos = QPoint(-1, -1));
     bool isFitted() const { return fitted; }
 
+    // True when the image is larger than the view on some axis, so a left drag pans it.
+    // Otherwise a left drag drags the file out to other programs, as in eog.
+    bool isImageMovable() const;
+
     void scaleExpensively();
     void makeUnscaled();
 
@@ -125,6 +129,8 @@ private:
     // view, centre the image on axes where it is smaller, and never leave a gap at an edge.
     void placeImage(const QPointF &scenePos, const QPointF &viewPos);
 
+    void startDragOut();
+
     QGraphicsPixmapItem *loadedPixmapItem;
 
     constexpr static qreal MAX_EXPENSIVE_SCALING_SIZE = 3;
@@ -153,5 +159,10 @@ private:
     Qt::MouseButton mousePressButton;
     Qt::KeyboardModifiers mousePressModifiers;
     QPoint mousePressPosition;
+
+    // A left press on an image that cannot be panned, which becomes a drag-out once the
+    // mouse moves far enough.
+    bool dragOutPending;
+    QPoint dragOutStart;
 };
 #endif // QVGRAPHICSVIEW_H
