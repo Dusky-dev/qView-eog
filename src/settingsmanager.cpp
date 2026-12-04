@@ -76,9 +76,33 @@ SettingsManager::SettingsManager(QObject *parent) : QObject(parent)
 void SettingsManager::migrateFromUpstreamDefaults()
 {
     QSettings settings;
-    if (settings.value("eogmigration", 0).toInt() >= 1)
+    // A step number, so a settings file already migrated by an earlier build still gets the
+    // later steps.
+    const int done = settings.value("eogmigration", 0).toInt();
+    if (done >= 2)
         return;
 
+    if (done < 1)
+        migrateStep1(settings);
+
+    // Step 2: F now toggles fit and Ctrl+0 is actual size, as in eog. Saved copies of the old
+    // defaults would clash with them.
+    settings.beginGroup("shortcuts");
+    if (settings.contains("mirror")
+        && settings.value("mirror").toStringList()
+                == QStringList(QKeySequence(Qt::Key_F).toString()))
+        settings.remove("mirror");
+    if (settings.contains("resetzoom")
+        && settings.value("resetzoom").toStringList()
+                == QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()))
+        settings.remove("resetzoom");
+    settings.endGroup();
+
+    settings.setValue("eogmigration", 2);
+}
+
+void SettingsManager::migrateStep1(QSettings &settings)
+{
     settings.beginGroup("options");
     if (settings.contains("scalefactor") && settings.value("scalefactor").toInt() == 25)
         settings.remove("scalefactor");
@@ -113,8 +137,6 @@ void SettingsManager::migrateFromUpstreamDefaults()
     if (settings.contains("zoomout") && settings.value("zoomout").toStringList() == oldZoomOut)
         settings.remove("zoomout");
     settings.endGroup();
-
-    settings.setValue("eogmigration", 1);
 }
 
 QString SettingsManager::getSystemLanguage() const

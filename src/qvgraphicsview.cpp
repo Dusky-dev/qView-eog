@@ -721,6 +721,14 @@ void QVGraphicsView::updateLoadedPixmapItem()
     emit updatedLoadedPixmapItem();
 }
 
+void QVGraphicsView::toggleFit()
+{
+    if (fitted)
+        fitted = false;
+    else
+        resetScale();
+}
+
 void QVGraphicsView::resetScale()
 {
     if (!getCurrentFileDetails().isPixmapLoaded)

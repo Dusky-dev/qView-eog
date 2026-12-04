@@ -133,15 +133,19 @@ void ShortcutManager::initializeShortcutsList()
                            "zoomoutlevel",
                            keyBindingsToStringList(QKeySequence::ZoomOut),
                            {} });
-    shortcutsList.append({ tr("Reset Zoom"),
-                           "resetzoom",
-                           QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()),
+    // eog has no key that only fits; F toggles fit instead (see "togglefit").
+    shortcutsList.append({ tr("Reset Zoom"), "resetzoom", {}, {} });
+    // eog's toggle-zoom-fit key: fit, or leave fit mode at the current zoom.
+    shortcutsList.append({ tr("Toggle Zoom to Fit"),
+                           "togglefit",
+                           QStringList(QKeySequence(Qt::Key_F).toString()),
                            {} });
-    // eog's "normal size" key: 100%, without the toggle back to fit that Original Size has.
-    shortcutsList.append({ tr("Actual Size"),
-                           "actualsize",
-                           QStringList(QKeySequence(Qt::Key_1).toString()),
-                           {} });
+    // eog's "normal size" keys: 100%, without the toggle back to fit that Original Size has.
+    shortcutsList.append(
+            { tr("Actual Size"),
+              "actualsize",
+              { QKeySequence(Qt::Key_1).toString(), QKeySequence(Qt::CTRL | Qt::Key_0).toString() },
+              {} });
     shortcutsList.append({ tr("Original Size"),
                            "originalsize",
                            QStringList(QKeySequence(Qt::Key_O).toString()),
@@ -154,8 +158,8 @@ void ShortcutManager::initializeShortcutsList()
                            "rotateleft",
                            QStringList(QKeySequence(Qt::Key_Down).toString()),
                            {} });
-    shortcutsList.append(
-            { tr("Mirror"), "mirror", QStringList(QKeySequence(Qt::Key_F).toString()), {} });
+    // eog has no mirror key, and F is its toggle-fit key.
+    shortcutsList.append({ tr("Mirror"), "mirror", {}, {} });
     shortcutsList.append(
             { tr("Flip"), "flip", QStringList(QKeySequence(Qt::CTRL | Qt::Key_F).toString()), {} });
 

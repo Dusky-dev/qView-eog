@@ -599,6 +599,8 @@ void ActionManager::actionTriggered(QAction *triggeredAction, MainWindow *releva
         relevantWindow->zoomOutToPreviousLevel();
     } else if (key == "resetzoom") {
         relevantWindow->resetZoom();
+    } else if (key == "togglefit") {
+        relevantWindow->toggleFit();
     } else if (key == "originalsize") {
         relevantWindow->originalSize();
     } else if (key == "rotateright") {
@@ -742,6 +744,11 @@ void ActionManager::initializeActionLibrary()
     auto *resetZoomAction = new QAction(QIcon::fromTheme("zoom-fit-best"), tr("Reset &Zoom"));
     resetZoomAction->setData({ "disable" });
     actionLibrary.insert("resetzoom", resetZoomAction);
+
+    auto *toggleFitAction =
+            new QAction(QIcon::fromTheme("zoom-fit-best"), tr("Toggle Zoom to Fit"));
+    toggleFitAction->setData({ "disable" });
+    actionLibrary.insert("togglefit", toggleFitAction);
 
     auto *originalSizeAction = new QAction(QIcon::fromTheme("zoom-original"), tr("Ori&ginal Size"));
     originalSizeAction->setData({ "disable" });

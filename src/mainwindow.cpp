@@ -1036,6 +1036,11 @@ void MainWindow::resetZoom()
     graphicsView->resetScale();
 }
 
+void MainWindow::toggleFit()
+{
+    graphicsView->toggleFit();
+}
+
 void MainWindow::originalSize()
 {
     graphicsView->originalSize();

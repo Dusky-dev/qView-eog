@@ -4,6 +4,8 @@
 #include <QVariant>
 #include <QVector>
 
+class QSettings;
+
 struct SettingData
 {
     QVariant defaultValue;
@@ -75,6 +77,7 @@ public:
     // eog-like defaults apply; deliberately changed values are kept. Also returns early if
     // already done.
     static void migrateFromUpstreamDefaults();
+    static void migrateStep1(QSettings &settings);
 
     // String-based access (legacy)
     const QVariant getSetting(const QString &key, bool defaults = false) const;

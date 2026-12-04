@@ -87,6 +87,8 @@ public:
 
     void resetZoom();
 
+    void toggleFit();
+
     void originalSize();
 
     void rotateRight();

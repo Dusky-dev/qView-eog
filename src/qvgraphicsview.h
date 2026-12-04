@@ -51,6 +51,10 @@ public:
     void makeUnscaled();
 
     void resetScale();
+
+    // eog's toggle-zoom-fit: fit the image, or if it is already fitted, leave fit mode at
+    // the current zoom so a window resize no longer refits it.
+    void toggleFit();
     void originalSize();
 
     void goToFile(const GoToFileMode &mode, int index = 0);

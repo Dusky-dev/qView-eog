@@ -54,6 +54,8 @@ private slots:
     void animatedGifFitsAndZooms();
     void svgFitsAndZooms();
     void fullscreenEnlargesSmallImage();
+    void toggleFitLeavesZoomAlone();
+    void mainWindowEogKeys();
 
 private:
     bool load(const QString &path);
@@ -486,6 +488,8 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
             oldZoomIn << QKeySequence(Qt::CTRL | Qt::Key_Equal).toString();
         settings.setValue("shortcuts/zoomin", oldZoomIn);
         settings.setValue("shortcuts/zoomout", QStringList{ "Z" }); // a user's own choice
+        settings.setValue("shortcuts/mirror", QStringList{ "F" });
+        settings.setValue("shortcuts/resetzoom", QStringList{ "Ctrl+0" });
     }
     SettingsManager::migrateFromUpstreamDefaults();
     {
@@ -495,14 +499,35 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
         QVERIFY(settings.contains("options/cursorzoom"));
         QVERIFY(!settings.contains("shortcuts/zoomin"));
         QCOMPARE(settings.value("shortcuts/zoomout").toStringList(), QStringList{ "Z" });
+        QVERIFY(!settings.contains("shortcuts/mirror"));
+        QVERIFY(!settings.contains("shortcuts/resetzoom"));
+        QCOMPARE(settings.value("eogmigration").toInt(), 2);
 
         // Runs once: a value set afterwards is left alone.
         settings.setValue("options/scalefactor", 25);
     }
     SettingsManager::migrateFromUpstreamDefaults();
     QCOMPARE(QSettings().value("options/scalefactor").toInt(), 25);
+
+    // A file migrated by an earlier build (step 1) still gets the later step, and step 1 is not
+    // run again.
+    {
+        QSettings settings;
+        settings.setValue("eogmigration", 1);
+        settings.setValue("shortcuts/mirror", QStringList{ "F" });
+        settings.setValue("shortcuts/resetzoom", QStringList{ "R" }); // a user's own choice
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    {
+        QSettings settings;
+        QVERIFY(!settings.contains("shortcuts/mirror"));
+        QCOMPARE(settings.value("shortcuts/resetzoom").toStringList(), QStringList{ "R" });
+        QCOMPARE(settings.value("options/scalefactor").toInt(), 25);
+        QCOMPARE(settings.value("eogmigration").toInt(), 2);
+    }
     QSettings().remove("options/scalefactor");
     QSettings().remove("shortcuts/zoomout");
+    QSettings().remove("shortcuts/resetzoom");
     QSettings().remove("options/cursorzoom");
 }
 
@@ -518,10 +543,14 @@ void ViewBehaviourTests::noDuplicateDefaultShortcuts()
             owner.insert(key, shortcut.name);
         }
     }
-    QVERIFY(qvApp->getActionManager()
-                    .getAction("actualsize")
+    auto &actions = qvApp->getActionManager();
+    QVERIFY(actions.getAction("actualsize")->shortcuts().contains(QKeySequence(Qt::Key_1)));
+    QVERIFY(actions.getAction("actualsize")
                     ->shortcuts()
-                    .contains(QKeySequence(Qt::Key_1)));
+                    .contains(QKeySequence(Qt::CTRL | Qt::Key_0)));
+    QVERIFY(actions.getAction("togglefit")->shortcuts().contains(QKeySequence(Qt::Key_F)));
+    QVERIFY(actions.getAction("mirror")->shortcuts().isEmpty());
+    QVERIFY(actions.getAction("resetzoom")->shortcuts().isEmpty());
 }
 
 // Fitted, inside the viewport with a border, and centred.
@@ -713,6 +742,76 @@ void ViewBehaviourTests::wheelScrollModeLeftDragDragsOut()
     QSettings().remove("options/scrollzoom");
     qvApp->getSettingsManager().loadSettings();
     QVERIFY(started);
+}
+
+void ViewBehaviourTests::toggleFitLeavesZoomAlone()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(view->isFitted());
+    const qreal fit = view->getZoomLevel();
+
+    // Like eog's toggle-zoom-fit: leave fit mode without changing the zoom or position...
+    const QRectF before = imageRectInViewport();
+    view->toggleFit();
+    QVERIFY(!view->isFitted());
+    QCOMPARE(view->getZoomLevel(), fit);
+    QCOMPARE(imageRectInViewport(), before);
+
+    // ...so a resize keeps the zoom instead of refitting.
+    view->resize(800, 600);
+    QTRY_COMPARE(view->viewport()->width(), 800);
+    QCOMPARE(view->getZoomLevel(), fit);
+
+    // Toggling again fits to the new size.
+    view->toggleFit();
+    QVERIFY(view->isFitted());
+    QVERIFY(view->getZoomLevel() < fit);
+
+    // A new image is always fitted again, as eog_scroll_view_set_image does.
+    view->toggleFit();
+    QVERIFY(load(smallPath));
+    QVERIFY(view->isFitted());
+}
+
+void ViewBehaviourTests::mainWindowEogKeys()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // Window shortcuts fire only in the active window.
+    window.activateWindow();
+    if (!QTest::qWaitForWindowActive(&window))
+        QSKIP("The window could not be made active on this platform");
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(largePath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QVERIFY(windowView->isFitted());
+    const qreal fit = windowView->getZoomLevel();
+
+    // F leaves fit at the same zoom, and F again fits.
+    QTest::keyClick(&window, Qt::Key_F);
+    QVERIFY(!windowView->isFitted());
+    QCOMPARE(windowView->getZoomLevel(), fit);
+    QTest::keyClick(&window, Qt::Key_F);
+    QVERIFY(windowView->isFitted());
+
+    // Ctrl+0 and keypad 1 are 100%, like eog's zoom-normal keys.
+    QTest::keyClick(&window, Qt::Key_0, Qt::ControlModifier);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    windowView->resetScale();
+    QTest::keyClick(&window, Qt::Key_1, Qt::KeypadModifier);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    windowView->resetScale();
+    QTest::keyClick(&window, Qt::Key_0, Qt::ControlModifier | Qt::KeypadModifier);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+
+    // Keypad + and - step like = and -, as eog's KP_Add and KP_Subtract do.
+    QTest::keyClick(&window, Qt::Key_Plus, Qt::KeypadModifier);
+    QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.05));
+    QTest::keyClick(&window, Qt::Key_Minus, Qt::KeypadModifier);
+    QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.0));
+    window.close();
 }
 
 int main(int argc, char *argv[])
