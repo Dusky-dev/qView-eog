@@ -1,7 +1,7 @@
 # One bar (eog's header bar as the title bar) — design
 
-Draft for the user's approval, 2026-12-04. Follows the slim bar
-(`2026-12-04-slim-bar-design.md`), whose "a full custom title bar may come later" this is.
+Approved by the user on 2026-12-04 (including the calls marked "my call").
+Follows the slim bar (`2026-12-04-slim-bar-design.md`), whose "a full custom title bar may come later" this is.
 
 ## Intent
 The user wants eog's single header bar on KDE Plasma (Wayland): the zoom box, the file name,
