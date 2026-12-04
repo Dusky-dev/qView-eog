@@ -61,6 +61,7 @@ private slots:
     void folderWatchFollowsDisk();
     void folderWatchKeepsQViewOwnChanges();
     void folderWatchLastFileAndFolderRemoved();
+    void folderWatchLastInListShowsNewLast();
 
 private:
     bool load(const QString &path);
@@ -844,6 +845,8 @@ void ViewBehaviourTests::dragOutMoveShowsNextFile()
     QVERIFY(QFile::copy(smallPath, folder.filePath("c.png")));
 
     MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *windowView = window.findChild<QVGraphicsView *>();
@@ -874,7 +877,6 @@ void ViewBehaviourTests::dragOutMoveShowsNextFile()
     QCOMPARE(current(), first);
     QVERIFY(QFile::rename(first, elsewhere.filePath("a.png")));
     QTRY_COMPARE_WITH_TIMEOUT(current(), second, 3000);
-    window.close();
 }
 
 // Opens `path` in `window` and waits for it to be on show.
@@ -900,6 +902,8 @@ void ViewBehaviourTests::folderWatchFollowsDisk()
         QVERIFY(QFile::copy(smallPath, folder.filePath(name)));
 
     MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *windowView = window.findChild<QVGraphicsView *>();
@@ -940,7 +944,6 @@ void ViewBehaviourTests::folderWatchFollowsDisk()
     QTest::qWait(600);
     QCOMPARE(refreshes.size(), 1);
     QCOMPARE(current(), folder.filePath("d.png"));
-    window.close();
 }
 
 void ViewBehaviourTests::folderWatchKeepsQViewOwnChanges()
@@ -957,6 +960,8 @@ void ViewBehaviourTests::folderWatchKeepsQViewOwnChanges()
         QVERIFY(QFile::copy(folder.filePath("a.jpg"), folder.filePath(name)));
 
     MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *windowView = window.findChild<QVGraphicsView *>();
@@ -985,7 +990,6 @@ void ViewBehaviourTests::folderWatchKeepsQViewOwnChanges()
     QTest::qWait(600);
     QCOMPARE(current(), folder.filePath("c.jpg"));
     QTRY_COMPARE(windowView->getCurrentFileDetails().folderFileInfoList.size(), 3);
-    window.close();
 }
 
 void ViewBehaviourTests::folderWatchLastFileAndFolderRemoved()
@@ -996,6 +1000,8 @@ void ViewBehaviourTests::folderWatchLastFileAndFolderRemoved()
     QVERIFY(QFile::copy(smallPath, only));
 
     MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *windowView = window.findChild<QVGraphicsView *>();
@@ -1016,7 +1022,37 @@ void ViewBehaviourTests::folderWatchLastFileAndFolderRemoved()
     // The whole folder removed: the window is empty, and nothing fails.
     delete folder;
     QTRY_VERIFY(current().isEmpty());
-    window.close();
+}
+
+void ViewBehaviourTests::folderWatchLastInListShowsNewLast()
+{
+    // eog shows the image at the removed one's position, or the new last image if the removed
+    // one was last; it does not wrap round. Checked with folder looping on and off.
+    for (const bool loop : { true, false }) {
+        QSettings().setValue("options/loopfoldersenabled", loop);
+        qvApp->getSettingsManager().loadSettings();
+        QTemporaryDir folder;
+        QTemporaryDir elsewhere;
+        QVERIFY(folder.isValid() && elsewhere.isValid());
+        for (const char *name : { "a.png", "b.png", "c.png" })
+            QVERIFY(QFile::copy(smallPath, folder.filePath(name)));
+
+        MainWindow window;
+        const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *windowView = window.findChild<QVGraphicsView *>();
+        const auto current = [windowView]() {
+            return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+        };
+        QVERIFY(openAndWait(window, windowView, folder.filePath("c.png")));
+        QVERIFY(QFile::rename(folder.filePath("c.png"), elsewhere.filePath("c.png")));
+        QTRY_COMPARE(current(), folder.filePath("b.png"));
+        QTest::qWait(400);
+        QCOMPARE(current(), folder.filePath("b.png"));
+    }
+    QSettings().remove("options/loopfoldersenabled");
+    qvApp->getSettingsManager().loadSettings();
 }
 
 int main(int argc, char *argv[])

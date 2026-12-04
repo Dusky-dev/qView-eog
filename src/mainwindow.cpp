@@ -908,9 +908,17 @@ void MainWindow::goToFileAfterRemoval()
 
 void MainWindow::currentFileRemoved()
 {
-    // As after deleting the file from qView: close it and show its neighbour.
+    // As after deleting the file from qView: close it and show its neighbour. When it was the
+    // last in the folder, show the new last one rather than wrapping round or showing
+    // nothing, as eog's eog_window_list_store_image_removed (MIN (position, n_images - 1)).
+    const auto &details = getCurrentFileDetails();
+    const bool wasLast = details.loadedIndexInFolder >= details.folderFileInfoList.size() - 1;
     graphicsView->closeImage();
-    goToFileAfterRemoval();
+    if (wasLast
+        && qvApp->getSettingsManager().getInt(SettingsManager::Setting::AfterDelete) > 1)
+        previousFile();
+    else
+        goToFileAfterRemoval();
     disableActions();
 }
 
