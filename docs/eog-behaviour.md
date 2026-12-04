@@ -75,6 +75,15 @@ Every number is within run-to-run noise of the baseline (single runs of
 | Keys | `=`/`+`/`-` step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels | `shortcutmanager.cpp` |
 | Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
 
+## Checked headless (xvfb and offscreen)
+
+- First display through the real \`MainWindow\`: centred, border on every side (screenshots).
+- A drag-out starts on a fitted image with the file URL only and no image data
+  (offscreen platform only; under xcb a drag needs a real pointer), and none on a pannable one.
+- Double-click still toggles fullscreen; middle button still resets the zoom.
+- Builds and tests pass on Qt 6.4 and Qt 5.15; clang-tidy is clean on changed files; no new
+  clang-format violations (upstream already has some with clang-format 18).
+
 ## Not verified here (needs a real desktop)
 
 - Dropping the dragged file into another program, and the drag icon's look.

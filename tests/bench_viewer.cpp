@@ -210,6 +210,10 @@ void ViewerBench::cleanupTestCase()
 
 int main(int argc, char *argv[])
 {
+    // Fresh settings for every run, so saved user or test state (window state, options)
+    // cannot change the results.
+    QTemporaryDir configDir;
+    qputenv("XDG_CONFIG_HOME", configDir.path().toLocal8Bit());
     QVApplication app(argc, argv);
     ViewerBench bench;
     return QTest::qExec(&bench, argc, argv);

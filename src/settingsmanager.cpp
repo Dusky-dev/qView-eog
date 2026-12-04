@@ -1,6 +1,7 @@
 #include "settingsmanager.h"
 
 #include <QSettings>
+#include <QKeySequence>
 #include <QTranslator>
 #include <QLocale>
 #include <QCoreApplication>
@@ -65,8 +66,47 @@ static QVector<QString> settingKeys;
 SettingsManager::SettingsManager(QObject *parent) : QObject(parent)
 {
     initializeSettingDataCache();
+    migrateFromUpstreamDefaults();
     loadSettings();
     loadTranslation();
+}
+
+void SettingsManager::migrateFromUpstreamDefaults()
+{
+    QSettings settings;
+    if (settings.value("eogmigration", 0).toInt() >= 1)
+        return;
+
+    settings.beginGroup("options");
+    if (settings.contains("scalefactor") && settings.value("scalefactor").toInt() == 25)
+        settings.remove("scalefactor");
+    if (settings.contains("pastactualsizeenabled")
+        && settings.value("pastactualsizeenabled").toBool())
+        settings.remove("pastactualsizeenabled");
+    settings.endGroup();
+
+    const auto bindings = [](QKeySequence::StandardKey key) {
+        QStringList strings;
+        const auto sequences = QKeySequence::keyBindings(key);
+        for (const auto &sequence : sequences)
+            strings << sequence.toString();
+        return strings;
+    };
+    QStringList oldZoomIn = bindings(QKeySequence::ZoomIn);
+    const QString ctrlEqual = QKeySequence(Qt::CTRL | Qt::Key_Equal).toString();
+    if (!oldZoomIn.contains(ctrlEqual))
+        oldZoomIn << ctrlEqual;
+    const QStringList oldZoomOut = bindings(QKeySequence::ZoomOut);
+
+    // A saved upstream default would also clash with the new Ctrl +/- level actions.
+    settings.beginGroup("shortcuts");
+    if (settings.contains("zoomin") && settings.value("zoomin").toStringList() == oldZoomIn)
+        settings.remove("zoomin");
+    if (settings.contains("zoomout") && settings.value("zoomout").toStringList() == oldZoomOut)
+        settings.remove("zoomout");
+    settings.endGroup();
+
+    settings.setValue("eogmigration", 1);
 }
 
 QString SettingsManager::getSystemLanguage() const

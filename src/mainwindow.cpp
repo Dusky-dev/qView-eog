@@ -1,10 +1,12 @@
 #include "mainwindow.h"
+#include "zoommath.h"
 #include "ui_mainwindow.h"
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
 #include "qvrenamedialog.h"
 
 #include <QFileDialog>
+#include <QtMath>
 #include <QMessageBox>
 #include <QString>
 #include <QGraphicsPixmapItem>
@@ -556,8 +558,11 @@ void MainWindow::setWindowSize()
             qvApp->getSettingsManager().getInt(SettingsManager::Setting::MaxWindowResizedPercentage)
             / 100.0;
 
-    QSize imageSize = getCurrentFileDetails().loadedPixmapSize;
-    imageSize -= QSize(4, 4);
+    // Leave room for the fitted view's border, so an image that fits on screen is shown at
+    // actual size.
+    const QSize loadedSize = getCurrentFileDetails().loadedPixmapSize;
+    QSize imageSize(qCeil(loadedSize.width() / QVZoom::fitMargin),
+                    qCeil(loadedSize.height() / QVZoom::fitMargin));
 
     // Try to grab the current screen
     QScreen *currentScreen = screenContaining(frameGeometry());

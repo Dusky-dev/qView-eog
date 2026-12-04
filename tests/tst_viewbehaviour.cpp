@@ -8,6 +8,10 @@
 
 #include "qvapplication.h"
 #include "qvgraphicsview.h"
+#include "mainwindow.h"
+#include <QDrag>
+#include <QSettings>
+#include "settingsmanager.h"
 #include "zoommath.h"
 
 class ViewBehaviourTests : public QObject
@@ -34,6 +38,11 @@ private slots:
     void shiftWheelScrollsSideways();
     void ctrlWheelScrollsVertically();
     void eogZoomShortcuts();
+    void dragOutStartsWithUrlOnly();
+    void noDragOutWhenMovable();
+    void mainWindowFirstDisplay();
+    void mainWindowDoubleClickAndMiddleButton();
+    void migratesOnlyUpstreamDefaults();
 
 private:
     bool load(const QString &path);
@@ -289,8 +298,158 @@ void ViewBehaviourTests::eogZoomShortcuts()
     QVERIFY(has("zoomoutlevel", QKeySequence(Qt::CTRL | Qt::Key_Minus)));
 }
 
+// Press and move past the drag distance; report whether a drag started and with what data.
+// Only on the offscreen platform, where QDrag::exec returns at once: the QDrag object is then
+// still alive (deleted later) straight after the move event.
+static bool dragFrom(QWidget *viewport, QStringList *urls, bool *hasImage)
+{
+    QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
+    const QPoint far(500 + 3 * QApplication::startDragDistance(), 400);
+    QMouseEvent move(QEvent::MouseMove, QPointF(far), QPointF(viewport->mapToGlobal(far)),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &move);
+
+    const auto drags = viewport->parentWidget()->findChildren<QDrag *>();
+    bool started = false;
+    if (!drags.isEmpty() && drags.last()->mimeData()) {
+        started = true;
+        const QMimeData *mime = drags.last()->mimeData();
+        for (const QUrl &url : mime->urls())
+            *urls << url.toLocalFile();
+        *hasImage = mime->hasImage();
+    }
+    QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, far);
+    return started;
+}
+
+void ViewBehaviourTests::dragOutStartsWithUrlOnly()
+{
+    if (QGuiApplication::platformName() != "offscreen")
+        QSKIP("A drag needs a real pointer except on the offscreen platform");
+    QVERIFY(load(largePath));
+    QVERIFY(!view->isImageMovable());
+    QStringList urls;
+    bool hasImage = true;
+    QVERIFY(dragFrom(view->viewport(), &urls, &hasImage));
+    QCOMPARE(urls, QStringList{ QFileInfo(largePath).absoluteFilePath() });
+    QVERIFY(!hasImage);
+    // The view did not pan or reload.
+    QVERIFY(view->isFitted());
+}
+
+void ViewBehaviourTests::noDragOutWhenMovable()
+{
+    if (QGuiApplication::platformName() != "offscreen")
+        QSKIP("A drag needs a real pointer except on the offscreen platform");
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QStringList urls;
+    bool hasImage = false;
+    QVERIFY(!dragFrom(view->viewport(), &urls, &hasImage));
+}
+
+void ViewBehaviourTests::mainWindowFirstDisplay()
+{
+    // Through the real window: window sized to the image, border visible, image centred.
+    QString mediumPath = dir.filePath("medium.png");
+    QImage medium(600, 400, QImage::Format_RGB32);
+    medium.fill(Qt::white);
+    QVERIFY(medium.save(mediumPath));
+
+    for (const QString &path : { mediumPath, largePath }) {
+        MainWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *windowView = window.findChild<QVGraphicsView *>();
+        QVERIFY(windowView);
+        QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+        window.openFile(path);
+        QVERIFY(!spy.isEmpty() || spy.wait(10000));
+        QTest::qWait(300);
+
+        const QString shot =
+                QDir(qEnvironmentVariable("QV_TEST_SCREENSHOT_DIR", QDir::tempPath()))
+                        .filePath("first_display_" + QFileInfo(path).baseName() + ".png");
+        window.grab().save(shot);
+        qInfo().noquote() << "screenshot" << shot << "zoom" << windowView->getZoomLevel()
+                          << "viewport" << windowView->viewport()->size();
+
+        QVERIFY(windowView->isFitted());
+        const QRectF rect =
+                windowView->viewportTransform().mapRect(windowView->scene()->itemsBoundingRect());
+        const QRectF viewport = windowView->viewport()->rect();
+        // A visible border on every side, and centred.
+        QVERIFY(rect.left() >= 1 && rect.top() >= 1 && rect.right() <= viewport.right() - 1
+                && rect.bottom() <= viewport.bottom() - 1);
+        QVERIFY(qAbs(rect.center().x() - viewport.center().x()) <= 1.0);
+        window.close();
+    }
+}
+
+void ViewBehaviourTests::mainWindowDoubleClickAndMiddleButton()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(largePath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+
+    // Middle button still resets the zoom (qView behaviour; eog pans instead).
+    windowView->setZoomLevel(1.0);
+    QTest::mousePress(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(100, 100));
+    QTest::mouseRelease(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(100, 100));
+    QVERIFY(windowView->isFitted());
+
+    // Double-click on a fitted (not movable) image still toggles fullscreen.
+    QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTest::mouseDClick(windowView->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(100, 100));
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    window.close();
+}
+
+void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
+{
+    {
+        QSettings settings;
+        settings.remove("eogmigration");
+        settings.setValue("options/scalefactor", 25);
+        settings.setValue("options/pastactualsizeenabled", true);
+        settings.setValue("options/cursorzoom", true);
+        QStringList oldZoomIn;
+        for (const auto &sequence : QKeySequence::keyBindings(QKeySequence::ZoomIn))
+            oldZoomIn << sequence.toString();
+        if (!oldZoomIn.contains(QKeySequence(Qt::CTRL | Qt::Key_Equal).toString()))
+            oldZoomIn << QKeySequence(Qt::CTRL | Qt::Key_Equal).toString();
+        settings.setValue("shortcuts/zoomin", oldZoomIn);
+        settings.setValue("shortcuts/zoomout", QStringList{ "Z" }); // a user's own choice
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    {
+        QSettings settings;
+        QVERIFY(!settings.contains("options/scalefactor"));
+        QVERIFY(!settings.contains("options/pastactualsizeenabled"));
+        QVERIFY(settings.contains("options/cursorzoom"));
+        QVERIFY(!settings.contains("shortcuts/zoomin"));
+        QCOMPARE(settings.value("shortcuts/zoomout").toStringList(), QStringList{ "Z" });
+
+        // Runs once: a value set afterwards is left alone.
+        settings.setValue("options/scalefactor", 25);
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    QCOMPARE(QSettings().value("options/scalefactor").toInt(), 25);
+    QSettings().remove("options/scalefactor");
+    QSettings().remove("shortcuts/zoomout");
+    QSettings().remove("options/cursorzoom");
+}
+
 int main(int argc, char *argv[])
 {
+    // Fresh settings for every run, so saved user or test state (window state, options)
+    // cannot change the results.
+    QTemporaryDir configDir;
+    qputenv("XDG_CONFIG_HOME", configDir.path().toLocal8Bit());
     QVApplication app(argc, argv);
     ViewBehaviourTests tests;
     return QTest::qExec(&tests, argc, argv);
