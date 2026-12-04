@@ -212,6 +212,47 @@ elseif(UNIX AND NOT APPLE)
     endif()
 endif()
 
+# THROWAWAY SPIKE (src/onebarspike.cpp): window menu and shadow when their libraries are found.
+if(UNIX AND NOT APPLE)
+    if(NOT NO_X11)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE QEOG_SPIKE_X11)
+    endif()
+    find_package(KF${QT_VERSION_MAJOR}WindowSystem QUIET)
+    if(TARGET KF${QT_VERSION_MAJOR}::WindowSystem)
+        target_link_libraries(${PROJECT_NAME} PRIVATE KF${QT_VERSION_MAJOR}::WindowSystem)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE QEOG_SPIKE_KWS)
+        message(STATUS "Spike: KF${QT_VERSION_MAJOR}WindowSystem found, shadow on")
+    else()
+        message(STATUS "Spike: KF${QT_VERSION_MAJOR}WindowSystem not found, no shadow")
+    endif()
+    if(QT_VERSION_MAJOR EQUAL 6)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(QEOG_WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+            pkg_get_variable(QEOG_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+        endif()
+        find_program(QEOG_WAYLAND_SCANNER wayland-scanner)
+        if(NOT TARGET Qt6::GuiPrivate)
+            find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+        endif()
+        if(QEOG_WAYLAND_CLIENT_FOUND AND QEOG_WAYLAND_PROTOCOLS AND QEOG_WAYLAND_SCANNER
+           AND TARGET Qt6::GuiPrivate)
+            set(QEOG_XDG_SHELL_XML ${QEOG_WAYLAND_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml)
+            set(QEOG_XDG_SHELL_HEADER ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h)
+            add_custom_command(OUTPUT ${QEOG_XDG_SHELL_HEADER}
+                COMMAND ${QEOG_WAYLAND_SCANNER} client-header ${QEOG_XDG_SHELL_XML} ${QEOG_XDG_SHELL_HEADER}
+                DEPENDS ${QEOG_XDG_SHELL_XML})
+            target_sources(${PROJECT_NAME} PRIVATE ${QEOG_XDG_SHELL_HEADER})
+            target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+            target_link_libraries(${PROJECT_NAME} PRIVATE PkgConfig::QEOG_WAYLAND_CLIENT Qt6::GuiPrivate)
+            target_compile_definitions(${PROJECT_NAME} PRIVATE QEOG_SPIKE_WAYLAND)
+            message(STATUS "Spike: Wayland window menu on")
+        else()
+            message(STATUS "Spike: no Wayland window menu (needs wayland-client, wayland-protocols, wayland-scanner, Qt6 GuiPrivate)")
+        endif()
+    endif()
+endif()
+
 # Compile definitions
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     "VERSION=${PROJECT_VERSION}"

@@ -8,15 +8,68 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QLayout>
 #include <QMainWindow>
 #include <QMouseEvent>
 #include <QStyle>
+#include <QElapsedTimer>
+#include <QPainter>
+#include <QTimer>
 #include <QToolButton>
 #include <QWindow>
+#include <cmath>
 #include <cstdio>
 
 namespace {
 constexpr int edgeZone = 5;
+
+// Defined at the end of the file, after the platform headers.
+void showWindowMenu(QWindow *window, const QPoint &local, const QPoint &global);
+void installShadow(QWidget *window);
+
+// A 1 px outline round the window, drawn over the edge pixels only (a masked overlay).
+class Outline : public QWidget
+{
+public:
+    explicit Outline(QWidget *window) : QWidget(window)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        window->installEventFilter(this);
+        fit();
+    }
+
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::WindowStateChange)
+            fit();
+        return false;
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const QColor background = palette().color(QPalette::Window);
+        painter.setPen(background.lightness() < 128 ? background.lighter(170)
+                                                    : background.darker(140));
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+
+private:
+    void fit()
+    {
+        const QWidget *window = parentWidget();
+        if (window->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen)) {
+            hide();
+            return;
+        }
+        setGeometry(window->rect());
+        setMask(QRegion(rect()).subtracted(QRegion(rect().adjusted(1, 1, -1, -1))));
+        show();
+        raise();
+    }
+};
 
 QPoint globalPosOf(const QMouseEvent *event)
 {
@@ -48,6 +101,8 @@ public:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         const QEvent::Type type = event->type();
+        if (watched == window)
+            traceWindow(event);
         if (type != QEvent::MouseButtonPress && type != QEvent::MouseMove
             && type != QEvent::MouseButtonDblClick && type != QEvent::MouseButtonRelease)
             return false;
@@ -74,6 +129,10 @@ public:
             return false;
         if (type == QEvent::MouseButtonDblClick && mouse->button() == Qt::LeftButton) {
             toggleMaximized();
+            return true;
+        }
+        if (type == QEvent::MouseButtonPress && mouse->button() == Qt::RightButton) {
+            showWindowMenu(window->windowHandle(), bar->mapTo(window, mouse->pos()), global);
             return true;
         }
         if (type == QEvent::MouseButtonPress && mouse->button() == Qt::LeftButton) {
@@ -103,6 +162,28 @@ public:
     }
 
 private:
+    // The first seconds' size changes, to see where a first-open size goes.
+    void traceWindow(QEvent *event)
+    {
+        if (!clock.isValid())
+            clock.start();
+        if (event->type() == QEvent::Show && !shadowDone) {
+            shadowDone = true;
+            QTimer::singleShot(0, window, [this]() { installShadow(window); });
+        }
+        if (clock.elapsed() > 4000)
+            return;
+        if (event->type() == QEvent::Resize)
+            std::fprintf(stderr, "qeog one-bar spike: %lld ms resize to %d x %d\n",
+                         static_cast<long long>(clock.elapsed()),
+                         static_cast<QResizeEvent *>(event)->size().width(),
+                         static_cast<QResizeEvent *>(event)->size().height());
+        else if (event->type() == QEvent::WindowStateChange)
+            std::fprintf(stderr, "qeog one-bar spike: %lld ms window state %d\n",
+                         static_cast<long long>(clock.elapsed()),
+                         static_cast<int>(window->windowState()));
+    }
+
     Qt::Edges edgesAt(const QPoint &pos) const
     {
         Qt::Edges edges;
@@ -144,6 +225,8 @@ private:
     QPoint pressPos;
     bool pressed = false;
     bool overriding = false;
+    bool shadowDone = false;
+    QElapsedTimer clock;
 };
 } // namespace
 
@@ -200,5 +283,140 @@ void OneBarSpike::install(QMainWindow *window, QVZoomBar *bar)
     QObject::connect(close, &QToolButton::clicked, window, &QWidget::close);
     bar->addWidget(close);
 
+    // Never narrower than the bar's controls: the file name gives way, the buttons stay.
+    int needed = 60;
+    for (QAction *action : bar->actions()) {
+        QWidget *widget = bar->widgetForAction(action);
+        if (widget && widget != title && action->isVisible())
+            needed += widget->sizeHint().width() + bar->layout()->spacing();
+    }
+    const QMargins margins = bar->contentsMargins() + bar->layout()->contentsMargins();
+    window->setMinimumWidth(needed + margins.left() + margins.right());
+
+    new Outline(window);
+
     qApp->installEventFilter(filter);
+
+    // Report the size the window settled at, for comparing first-open sizes.
+    QTimer::singleShot(1500, window, [window]() {
+        std::fprintf(stderr, "qeog one-bar spike: window %d x %d, bar %d px\n", window->width(),
+                     window->height(), window->findChild<QVZoomBar *>()->height());
+    });
 }
+
+// ---- Platform parts: after the Qt code, since the X11 headers define macros such as None.
+
+#ifdef QEOG_SPIKE_KWS
+#  include <KWindowShadow>
+#  include <KWindowShadowTile>
+#endif
+#ifdef QEOG_SPIKE_WAYLAND
+#  include <qpa/qplatformnativeinterface.h>
+#  include <wayland-client.h>
+#  include "xdg-shell-client-protocol.h"
+#endif
+#ifdef QEOG_SPIKE_X11
+#  if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#    include <QX11Info>
+#  endif
+#  include <X11/Xlib.h>
+#endif
+
+namespace {
+void showWindowMenu(QWindow *window, const QPoint &local, const QPoint &global)
+{
+    const QString platform = QGuiApplication::platformName();
+#ifdef QEOG_SPIKE_WAYLAND
+    if (platform == "wayland") {
+#  if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        auto *wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
+        auto *toplevel = static_cast<xdg_toplevel *>(
+                QGuiApplication::platformNativeInterface()->nativeResourceForWindow("xdg_toplevel",
+                                                                                    window));
+        std::fprintf(stderr, "qeog one-bar spike: window menu (wayland) toplevel %p seat %p\n",
+                     static_cast<void *>(toplevel),
+                     wayland ? static_cast<void *>(wayland->lastInputSeat()) : nullptr);
+        if (wayland && toplevel && wayland->lastInputSeat())
+            xdg_toplevel_show_window_menu(toplevel, wayland->lastInputSeat(),
+                                          wayland->lastInputSerial(), local.x(), local.y());
+#  else
+        std::fprintf(stderr, "qeog one-bar spike: window menu needs Qt 6.5 on Wayland\n");
+#  endif
+        return;
+    }
+#endif
+#ifdef QEOG_SPIKE_X11
+    if (platform == "xcb") {
+#  if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        Display *display = QX11Info::display();
+#  else
+        auto *x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
+        Display *display = x11 ? x11->display() : nullptr;
+#  endif
+        if (!display)
+            return;
+        // As GTK does: give up the pointer grab, then ask the window manager (KWin since 2022).
+        const qreal ratio = window->devicePixelRatio();
+        XUngrabPointer(display, CurrentTime);
+        XEvent message{};
+        message.xclient.type = ClientMessage;
+        message.xclient.window = static_cast<Window>(window->winId());
+        message.xclient.message_type = XInternAtom(display, "_GTK_SHOW_WINDOW_MENU", False);
+        message.xclient.format = 32;
+        message.xclient.data.l[0] = 0;
+        message.xclient.data.l[1] = static_cast<long>(global.x() * ratio);
+        message.xclient.data.l[2] = static_cast<long>(global.y() * ratio);
+        XSendEvent(display, DefaultRootWindow(display), False,
+                   SubstructureRedirectMask | SubstructureNotifyMask, &message);
+        XFlush(display);
+        std::fprintf(stderr, "qeog one-bar spike: window menu (x11) asked\n");
+        return;
+    }
+#endif
+    Q_UNUSED(window)
+    Q_UNUSED(local)
+    Q_UNUSED(global)
+    std::fprintf(stderr, "qeog one-bar spike: no window menu on %s in this build\n",
+                 qPrintable(platform));
+}
+
+void installShadow(QWidget *window)
+{
+#ifdef QEOG_SPIKE_KWS
+    // KWin draws these tiles outside the window; their look is ours. A soft fall-off from the
+    // window's edge, without translucency in the window itself.
+    constexpr int radius = 24;
+    constexpr int strongest = 110;
+    QImage image(2 * radius + 1, 2 * radius + 1, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < image.height(); y++) {
+        for (int x = 0; x < image.width(); x++) {
+            const qreal distance = std::hypot(qMax(0, qAbs(x - radius)), qMax(0, qAbs(y - radius)));
+            const qreal fall = distance >= radius ? 0 : 1 - distance / radius;
+            image.setPixel(x, y, qRgba(0, 0, 0, qRound(strongest * fall * fall)));
+        }
+    }
+    const auto tile = [&image](int x, int y, int w, int h) {
+        auto made = KWindowShadowTile::Ptr::create();
+        made->setImage(image.copy(x, y, w, h));
+        return made;
+    };
+    const int r = radius;
+    auto *shadow = new KWindowShadow(window);
+    shadow->setTopLeftTile(tile(0, 0, r, r));
+    shadow->setTopTile(tile(r, 0, 1, r));
+    shadow->setTopRightTile(tile(r + 1, 0, r, r));
+    shadow->setRightTile(tile(r + 1, r, r, 1));
+    shadow->setBottomRightTile(tile(r + 1, r + 1, r, r));
+    shadow->setBottomTile(tile(r, r + 1, 1, r));
+    shadow->setBottomLeftTile(tile(0, r + 1, r, r));
+    shadow->setLeftTile(tile(0, r, r, 1));
+    shadow->setPadding(QMargins(r, r, r, r));
+    shadow->setWindow(window->windowHandle());
+    const bool made = shadow->create();
+    std::fprintf(stderr, "qeog one-bar spike: shadow %s\n", made ? "created" : "NOT created");
+#else
+    Q_UNUSED(window)
+    std::fprintf(stderr, "qeog one-bar spike: no shadow in this build (KWindowSystem not found)\n");
+#endif
+}
+} // namespace
