@@ -1,0 +1,186 @@
+// Behaviour of the image view that is meant to match Eye of GNOME.
+#include <QtTest>
+#include <QGraphicsPixmapItem>
+#include <QImage>
+#include <QScrollBar>
+#include <QTemporaryDir>
+#include <QWheelEvent>
+
+#include "qvapplication.h"
+#include "qvgraphicsview.h"
+#include "zoommath.h"
+
+class ViewBehaviourTests : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+
+    void zoomClampsAtTwentyTimes();
+    void zoomClampsAtTwoPercent();
+    void wheelStepIsFivePercent();
+    void wheelKeepsPointUnderCursor();
+    void smallImageStaysCentred();
+    void fittedImageRefitsOnResize();
+    void zoomedImageKeepsZoomOnResize();
+
+private:
+    bool load(const QString &path);
+    void wheel(const QPoint &pos, int delta, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    QRectF imageRectInViewport() const;
+
+    QTemporaryDir dir;
+    QString largePath;
+    QString smallPath;
+    QVGraphicsView *view = nullptr;
+};
+
+void ViewBehaviourTests::initTestCase()
+{
+    QVERIFY(dir.isValid());
+    largePath = dir.filePath("large.png");
+    smallPath = dir.filePath("small.png");
+
+    QImage large(4000, 3000, QImage::Format_RGB32);
+    large.fill(Qt::darkCyan);
+    QVERIFY(large.save(largePath));
+    QImage small(200, 100, QImage::Format_RGB32);
+    small.fill(Qt::darkRed);
+    QVERIFY(small.save(smallPath));
+}
+
+void ViewBehaviourTests::init()
+{
+    view = new QVGraphicsView();
+    view->resize(1000, 800);
+    view->show();
+    QVERIFY(QTest::qWaitForWindowExposed(view));
+}
+
+void ViewBehaviourTests::cleanup()
+{
+    delete view;
+    view = nullptr;
+}
+
+bool ViewBehaviourTests::load(const QString &path)
+{
+    QSignalSpy spy(view, &QVGraphicsView::fileChanged);
+    view->loadFile(path);
+    return !spy.isEmpty() || spy.wait(10000);
+}
+
+void ViewBehaviourTests::wheel(const QPoint &pos, int delta, Qt::KeyboardModifiers modifiers)
+{
+    QWheelEvent event(QPointF(pos), QPointF(view->viewport()->mapToGlobal(pos)), QPoint(),
+                      QPoint(0, delta), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(view->viewport(), &event);
+}
+
+QRectF ViewBehaviourTests::imageRectInViewport() const
+{
+    const QSize imageSize = view->getCurrentFileDetails().loadedPixmapSize;
+    const qreal zoom = view->getZoomLevel();
+    // The view's item may hold a rescaled pixmap; compute from the scene instead.
+    const auto items = view->scene()->items();
+    for (const QGraphicsItem *item : items) {
+        if (const auto *pixmapItem = dynamic_cast<const QGraphicsPixmapItem *>(item))
+            return view->viewportTransform().mapRect(pixmapItem->sceneBoundingRect());
+    }
+    return QRectF(QPointF(), QSizeF(imageSize) * zoom);
+}
+
+void ViewBehaviourTests::zoomClampsAtTwentyTimes()
+{
+    QVERIFY(load(largePath));
+    for (int i = 0; i < 200; i++)
+        view->zoomIn();
+    QCOMPARE(view->getZoomLevel(), QVZoom::maxZoom);
+    QVERIFY(!view->isFitted());
+}
+
+void ViewBehaviourTests::zoomClampsAtTwoPercent()
+{
+    QVERIFY(load(largePath));
+    for (int i = 0; i < 400; i++)
+        view->zoomOut();
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), QVZoom::minZoom));
+}
+
+void ViewBehaviourTests::wheelStepIsFivePercent()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+    wheel(view->viewport()->rect().center(), 120);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.05));
+    wheel(view->viewport()->rect().center(), -120);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+}
+
+void ViewBehaviourTests::wheelKeepsPointUnderCursor()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const QPoint cursor(300, 250);
+    const QPointF before = view->mapToScene(cursor);
+    for (int i = 0; i < 10; i++)
+        wheel(cursor, 120);
+    // The same scene point is still under the cursor, within rounding.
+    const QPointF drift = view->viewportTransform().map(before) - QPointF(cursor);
+    QVERIFY2(qAbs(drift.x()) < 2.0 && qAbs(drift.y()) < 2.0,
+             qPrintable(QString("drifted %1,%2").arg(drift.x()).arg(drift.y())));
+}
+
+void ViewBehaviourTests::smallImageStaysCentred()
+{
+    QVERIFY(load(smallPath));
+    const QPoint corner(10, 10);
+    // Zoom out from a corner: once the image is smaller than the view it is centred, whatever
+    // the cursor position, and stays centred on the way back in.
+    for (int i = 0; i < 40; i++)
+        wheel(corner, -120);
+    for (int i = 0; i < 3; i++)
+        wheel(corner, 120);
+    const QRectF rect = imageRectInViewport();
+    QVERIFY(rect.width() < view->viewport()->width());
+    const QPointF offCentre = rect.center() - QRectF(view->viewport()->rect()).center();
+    QVERIFY2(qAbs(offCentre.x()) <= 1.0 && qAbs(offCentre.y()) <= 1.0,
+             qPrintable(QString("off centre by %1,%2").arg(offCentre.x()).arg(offCentre.y())));
+}
+
+void ViewBehaviourTests::fittedImageRefitsOnResize()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(view->isFitted());
+    const qreal before = view->getZoomLevel();
+    view->resize(500, 400);
+    QTest::qWait(50);
+    QVERIFY(view->isFitted());
+    QVERIFY(view->getZoomLevel() < before * 0.6);
+}
+
+void ViewBehaviourTests::zoomedImageKeepsZoomOnResize()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    view->resize(500, 400);
+    QTest::qWait(50);
+    QVERIFY(!view->isFitted());
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+    // No gap at the edges: a 4000 px wide image at 100% covers the view.
+    const QRectF rect = imageRectInViewport();
+    QVERIFY(rect.left() <= 0.5 && rect.right() >= view->viewport()->width() - 0.5);
+}
+
+int main(int argc, char *argv[])
+{
+    QVApplication app(argc, argv);
+    ViewBehaviourTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+#include "tst_viewbehaviour.moc"

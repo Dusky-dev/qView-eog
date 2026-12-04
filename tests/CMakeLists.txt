@@ -92,5 +92,14 @@ qv_add_test_executable(actionmanagertests tst_actionmanagertests.cpp)
 # Performance bench: not run by ctest; run it by hand in Release builds
 qv_add_test_executable(viewerbench bench_viewer.cpp)
 
+qv_add_test_executable(viewbehaviourtests tst_viewbehaviour.cpp)
+add_test(NAME ViewBehaviourTests COMMAND viewbehaviourtests)
+
 # Add the test
 add_test(NAME ActionManagerTests COMMAND actionmanagertests)
+
+# Pure zoom arithmetic, no application needed
+add_executable(zoommathtests tst_zoommath.cpp)
+target_include_directories(zoommathtests PRIVATE ../src)
+target_link_libraries(zoommathtests PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME ZoomMathTests COMMAND zoommathtests)

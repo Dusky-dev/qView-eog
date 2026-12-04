@@ -70,6 +70,7 @@ set(PROJECT_HEADERS
     src/mainwindow.h
     src/openwith.h
     src/qvgraphicsview.h
+    src/zoommath.h
     src/qvoptionsdialog.h
     src/qvapplication.h
     src/qvaboutdialog.h

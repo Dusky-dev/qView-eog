@@ -3,6 +3,7 @@
 #include "qvinfodialog.h"
 #include "qvcocoafunctions.h"
 #include "settingsmanager.h"
+#include "zoommath.h"
 #include <QRandomGenerator>
 #include <QWheelEvent>
 #include <QGraphicsPixmapItem>
@@ -32,9 +33,10 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
     setScene(scene);
 
     // Initialize other variables
-    currentScale = 1.0;
     scaledSize = QSize();
     isOriginalSize = false;
+    fitted = true;
+    fitZoomLevel = 1.0;
     lastZoomEventPos = QPoint(-1, -1);
     lastZoomRoundingError = QPointF();
     lastScrollRoundingError = QPointF();
@@ -70,10 +72,13 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
 void QVGraphicsView::resizeEvent(QResizeEvent *event)
 {
     QGraphicsView::resizeEvent(event);
-    if (!isOriginalSize)
+    // Like eog: a fitted image stays fitted; a zoomed one keeps its zoom.
+    if (fitted) {
         resetScale();
-    else
-        centerOn(loadedPixmapItem);
+    } else if (getCurrentFileDetails().isPixmapLoaded) {
+        const QPointF centre = visibleViewportRect().center();
+        placeImage(mapToScene(centre.toPoint()), centre);
+    }
 }
 
 void QVGraphicsView::dropEvent(QDropEvent *event)
@@ -284,18 +289,15 @@ void QVGraphicsView::wheelEvent(QWheelEvent *event)
     if (yDelta == 0)
         return;
 
-    const qreal zoomAmountPerWheelClick = qvGetSettingInt(ScaleFactor)/100.0;
-    qreal zoomFactor = zoomAmountPerWheelClick;
-    if (qvGetSettingBool(FractionalZoom) || touchDeviceDetected) {
-        const qreal fractionalWheelClicks = qFabs(yDelta) / yScale;
-        zoomFactor *= fractionalWheelClicks;
-    }
-    zoomFactor += 1.0;
+    // Like eog, each wheel event is one step; with fractional zoom (or a touchpad) the step is
+    // scaled by the size of the delta instead.
+    qreal steps = yDelta > 0 ? 1.0 : -1.0;
+    if (qvGetSettingBool(FractionalZoom) || touchDeviceDetected)
+        steps = yDelta / yScale;
 
-    if (yDelta < 0)
-        zoomFactor = qPow(zoomFactor, -1);
-
-    zoom(zoomFactor, eventPos);
+    const qreal multiplier = 1.0 + qvGetSettingInt(ScaleFactor) / 100.0;
+    const qreal current = getZoomLevel();
+    zoom(QVZoom::steppedZoom(current, steps, multiplier) / current, eventPos);
 }
 
 // Functions
@@ -357,52 +359,103 @@ void QVGraphicsView::postLoad()
 
 void QVGraphicsView::zoomIn(const QPoint &pos)
 {
-    zoom(qvGetSettingInt(ScaleFactor)/100.0 + 1, pos);
+    const qreal multiplier = 1.0 + qvGetSettingInt(ScaleFactor) / 100.0;
+    const qreal current = getZoomLevel();
+    zoom(QVZoom::steppedZoom(current, 1, multiplier) / current, pos);
 }
 
 void QVGraphicsView::zoomOut(const QPoint &pos)
 {
-    zoom(qPow(qvGetSettingInt(ScaleFactor)/100.0 + 1, -1), pos);
+    const qreal multiplier = 1.0 + qvGetSettingInt(ScaleFactor) / 100.0;
+    const qreal current = getZoomLevel();
+    zoom(QVZoom::steppedZoom(current, -1, multiplier) / current, pos);
+}
+
+qreal QVGraphicsView::getZoomLevel() const
+{
+    // absoluteTransform maps original image pixels to logical screen pixels, unmirrored.
+    return std::hypot(absoluteTransform.m11(), absoluteTransform.m12());
+}
+
+void QVGraphicsView::setZoomLevel(qreal level, const QPoint &pos)
+{
+    zoom(level / getZoomLevel(), pos);
+}
+
+qreal QVGraphicsView::getZoomRelativeToFit() const
+{
+    return fitZoomLevel > 0 ? getZoomLevel() / fitZoomLevel : 1.0;
 }
 
 void QVGraphicsView::zoom(qreal scaleFactor, const QPoint &pos)
 {
-    // don't zoom too far out, dude
-    currentScale *= scaleFactor;
-    if (currentScale >= 500 || currentScale <= 0.01) {
-        currentScale *= qPow(scaleFactor, -1);
+    if (!getCurrentFileDetails().isPixmapLoaded)
         return;
-    }
 
-    updateFilteringMode();
+    // Every zoom (wheel, keys, pinch) is clamped here, as eog clamps in set_zoom.
+    const qreal current = getZoomLevel();
+    const qreal target = QVZoom::clampedTarget(current, current * scaleFactor,
+                                               getCurrentFileDetails().loadedPixmapSize);
+    if (current <= 0 || QVZoom::fuzzyEqual(target, current))
+        return;
+    scaleFactor = target / current;
 
-    if (pos != lastZoomEventPos) {
-        lastZoomEventPos = pos;
+    fitted = false;
+    isOriginalSize = false;
+
+    // Without a position (keyboard), zoom around the centre of the view, as eog does.
+    const bool anchored = pos != QPoint(-1, -1) && qvGetSettingBool(CursorZoom);
+    const QPoint anchorPos = anchored ? pos : visibleViewportRect().center().toPoint();
+    if (anchorPos != lastZoomEventPos) {
+        lastZoomEventPos = anchorPos;
         lastZoomRoundingError = QPointF();
     }
-    const QPointF scenePos = mapToScene(pos) - lastZoomRoundingError;
+    const QPointF scenePos = mapToScene(anchorPos) - lastZoomRoundingError;
 
     zoomBasisScaleFactor *= scaleFactor;
     setTransform(QTransform(zoomBasis).scale(zoomBasisScaleFactor, zoomBasisScaleFactor));
     absoluteTransform.scale(scaleFactor, scaleFactor);
+    updateFilteringMode();
 
-    // If we are zooming in, we have a point to zoom towards, the mouse is on top of the viewport,
-    // and cursor zooming is enabled
-    if (currentScale > 1.00001 && pos != QPoint(-1, -1) && underMouse()
-        && qvGetSettingBool(CursorZoom)) {
-        const QPointF p1mouse = mapFromScene(scenePos);
-        const QPointF move = p1mouse - pos;
-        horizontalScrollBar()->setValue(horizontalScrollBar()->value()
-                                        + (move.x() * (isRightToLeft() ? -1 : 1)));
-        verticalScrollBar()->setValue(verticalScrollBar()->value() + move.y());
-        lastZoomRoundingError = mapToScene(pos) - scenePos;
-    } else {
-        centerOn(loadedPixmapItem);
-    }
+    placeImage(scenePos, anchorPos);
+    lastZoomRoundingError = mapToScene(anchorPos) - scenePos;
 
-    if (qvGetSettingBool(ScalingEnabled) && !isOriginalSize) {
+    if (qvGetSettingBool(ScalingEnabled))
         expensiveScaleTimerNew->start();
-    }
+}
+
+QRectF QVGraphicsView::visibleViewportRect() const
+{
+#ifdef COCOA_LOADED
+    const int obscuredHeight = QVCocoaFunctions::getObscuredHeight(window()->windowHandle());
+#else
+    const int obscuredHeight = 0;
+#endif
+    return QRectF(viewport()->rect()).adjusted(0, obscuredHeight, 0, 0);
+}
+
+void QVGraphicsView::placeImage(const QPointF &scenePos, const QPointF &viewPos)
+{
+    const QRectF visible = visibleViewportRect();
+    const QTransform toViewport = viewportTransform();
+    const QRectF imageRect = toViewport.mapRect(loadedPixmapItem->sceneBoundingRect());
+    const QPointF anchorNow = toViewport.map(scenePos);
+
+    // Where the image would start if the anchor point stayed under viewPos.
+    const QPointF anchoredStart = imageRect.topLeft() + (viewPos - anchorNow) - visible.topLeft();
+
+    const qreal targetX = visible.left()
+            + QVZoom::constrainedImageStart(imageRect.width(), visible.width(), anchoredStart.x());
+    const qreal targetY = visible.top()
+            + QVZoom::constrainedImageStart(imageRect.height(), visible.height(),
+                                            anchoredStart.y());
+
+    // Moving the image by +d means scrolling by -d (mirrored in right-to-left layouts).
+    const qreal shiftX = targetX - imageRect.left();
+    const qreal shiftY = targetY - imageRect.top();
+    horizontalScrollBar()->setValue(horizontalScrollBar()->value()
+                                    - qRound(shiftX * (isRightToLeft() ? -1 : 1)));
+    verticalScrollBar()->setValue(verticalScrollBar()->value() - qRound(shiftY));
 }
 
 void QVGraphicsView::scaleExpensively()
@@ -417,8 +470,9 @@ void QVGraphicsView::scaleExpensively()
         flipped = true;
 
     // If we are above maximum scaling size
-    if ((currentScale >= MAX_EXPENSIVE_SCALING_SIZE)
-        || (!qvGetSettingBool(ScalingTwoEnabled) && currentScale > 1.00001)) {
+    const qreal relativeToFit = getZoomRelativeToFit();
+    if ((relativeToFit >= MAX_EXPENSIVE_SCALING_SIZE)
+        || (!qvGetSettingBool(ScalingTwoEnabled) && relativeToFit > 1.00001)) {
         // Return to original size
         makeUnscaled();
         return;
@@ -489,7 +543,7 @@ void QVGraphicsView::makeUnscaled()
 
 void QVGraphicsView::updateFilteringMode()
 {
-    const bool exceededSmoothScaleLimit = currentScale >= MAX_FILTERING_SIZE;
+    const bool exceededSmoothScaleLimit = getZoomRelativeToFit() >= MAX_FILTERING_SIZE;
     loadedPixmapItem->setTransformationMode(!exceededSmoothScaleLimit
                                                             && qvGetSettingBool(FilteringEnabled)
                                                     ? Qt::SmoothTransformation
@@ -548,6 +602,7 @@ void QVGraphicsView::originalSize()
     absoluteTransform = transform();
 
     isOriginalSize = true;
+    fitted = false;
 }
 
 void QVGraphicsView::goToFile(const GoToFileMode &mode, int index)
@@ -735,7 +790,8 @@ void QVGraphicsView::fitInViewMarginless(const QRectF &rect)
     zoomBasis = transform();
 
     isOriginalSize = false;
-    currentScale = 1.0;
+    fitted = true;
+    fitZoomLevel = absoluteRatio;
     updateFilteringMode();
     zoomBasisScaleFactor = 1.0;
 }

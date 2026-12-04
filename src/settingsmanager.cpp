@@ -36,7 +36,7 @@ static const SettingDefinition settingDefinitions[] = {
     { SettingsManager::Setting::FilteringEnabled, true, "filteringenabled" },
     { SettingsManager::Setting::ScalingEnabled, true, "scalingenabled" },
     { SettingsManager::Setting::ScalingTwoEnabled, true, "scalingtwoenabled" },
-    { SettingsManager::Setting::ScaleFactor, 25, "scalefactor" },
+    { SettingsManager::Setting::ScaleFactor, 5, "scalefactor" },
     { SettingsManager::Setting::ScrollZoom, 1, "scrollzoom" },
     { SettingsManager::Setting::FractionalZoom, false, "fractionalzoom" },
     { SettingsManager::Setting::CursorZoom, true, "cursorzoom" },

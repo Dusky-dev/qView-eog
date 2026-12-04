@@ -34,6 +34,11 @@ public:
 
     void zoom(qreal scaleFactor, const QPoint &pos = QPoint(-1, -1));
 
+    // Absolute zoom: 1.0 shows one image pixel per logical screen pixel.
+    qreal getZoomLevel() const;
+    void setZoomLevel(qreal level, const QPoint &pos = QPoint(-1, -1));
+    bool isFitted() const { return fitted; }
+
     void scaleExpensively();
     void makeUnscaled();
 
@@ -110,6 +115,16 @@ private slots:
 private:
     void updateFilteringMode();
 
+    // Zoom level relative to the fitted size; the scaling thresholds are expressed in it.
+    qreal getZoomRelativeToFit() const;
+
+    // The part of the viewport the image is shown in (excludes a macOS titlebar overlay).
+    QRectF visibleViewportRect() const;
+
+    // Scroll so the scene point stays under viewPos where the image is larger than the
+    // view, centre the image on axes where it is smaller, and never leave a gap at an edge.
+    void placeImage(const QPointF &scenePos, const QPointF &viewPos);
+
     QGraphicsPixmapItem *loadedPixmapItem;
 
     constexpr static int MARGIN = -2;
@@ -118,9 +133,12 @@ private:
     // Set to too high a value to activate for now...
     constexpr static qreal MAX_FILTERING_SIZE = 5000;
 
-    qreal currentScale;
     QSize scaledSize;
     bool isOriginalSize;
+    // True while the view shows the fitted size; it then refits when the window resizes.
+    bool fitted;
+    // Absolute zoom level of the last fit.
+    qreal fitZoomLevel;
     QPoint lastZoomEventPos;
     QPointF lastZoomRoundingError;
     QPointF lastScrollRoundingError;
