@@ -4,6 +4,8 @@
 #include <QVariant>
 #include <QVector>
 
+class QSettings;
+
 struct SettingData
 {
     QVariant defaultValue;
@@ -28,6 +30,7 @@ public:
         MenuBarEnabled,
         FullScreenDetails,
         CtrlDragWindow,
+        SystemTitleBar,
         // Image settings
         FilteringEnabled,
         ScalingEnabled,
@@ -69,6 +72,13 @@ public:
     bool loadTranslation() const;
 
     void loadSettings();
+
+    // This fork shares qView's settings file. Once, drop saved values that are exactly upstream
+    // qView's old defaults (25% zoom step, upscaling, Ctrl +/- as small zoom steps), so the
+    // eog-like defaults apply; deliberately changed values are kept. Also returns early if
+    // already done.
+    static void migrateFromUpstreamDefaults();
+    static void migrateStep1(QSettings &settings);
 
     // String-based access (legacy)
     const QVariant getSetting(const QString &key, bool defaults = false) const;

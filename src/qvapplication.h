@@ -47,9 +47,9 @@ public:
 
     static void pickUrl(MainWindow *parnet = nullptr);
 
-    static MainWindow *newWindow();
+    static MainWindow *newWindow(bool show = true);
 
-    MainWindow *getMainWindow(bool shouldBeEmpty);
+    MainWindow *getMainWindow(bool shouldBeEmpty, bool showNewWindow = true);
 
     void checkUpdates(bool isStartupCheck);
 

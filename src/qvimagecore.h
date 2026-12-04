@@ -1,6 +1,7 @@
 ﻿#ifndef QVIMAGECORE_H
 #define QVIMAGECORE_H
 
+#include <QFileSystemWatcher>
 #include <QObject>
 #include <QImageReader>
 #include <QPixmap>
@@ -126,6 +127,10 @@ signals:
 
     void fileChanged();
 
+    // The folder of the current file changed on disk (a file was added, removed or renamed).
+    // Debounced, and held back while a load is in progress.
+    void watchedFolderChanged();
+
 protected:
     void loadEmptyPixmap();
     FileDetails getEmptyFileDetails();
@@ -153,6 +158,10 @@ private:
     int largestDimension;
 
     bool waitingOnLoad;
+
+    // Watches the current folder, as eog's list store does with a GFileMonitor.
+    QFileSystemWatcher folderWatcher;
+    QTimer folderChangeTimer;
 };
 
 #endif // QVIMAGECORE_H

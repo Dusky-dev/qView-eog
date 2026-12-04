@@ -1,6 +1,7 @@
 #include "settingsmanager.h"
 
 #include <QSettings>
+#include <QKeySequence>
 #include <QTranslator>
 #include <QLocale>
 #include <QCoreApplication>
@@ -24,24 +25,27 @@ static const SettingDefinition settingDefinitions[] = {
     { SettingsManager::Setting::BgColor, "#212121", "bgcolor" },
     { SettingsManager::Setting::TitleBarMode, 1, "titlebarmode" },
     { SettingsManager::Setting::WindowResizeMode, 1, "windowresizemode" },
-    { SettingsManager::Setting::MinWindowResizedPercentage, 20, "minwindowresizedpercentage" },
-    { SettingsManager::Setting::MaxWindowResizedPercentage, 70, "maxwindowresizedpercentage" },
+    // eog: no minimum relative to the screen (it has a fixed 360x350), and a window that would
+    // not fit the screen is scaled to 85% of it.
+    { SettingsManager::Setting::MinWindowResizedPercentage, 0, "minwindowresizedpercentage" },
+    { SettingsManager::Setting::MaxWindowResizedPercentage, 85, "maxwindowresizedpercentage" },
     { SettingsManager::Setting::HideTitlebar, false, "hidetitlebar" },
     { SettingsManager::Setting::ForceDarkMode, true, "forcedarkmode" },
     { SettingsManager::Setting::QuitOnLastWindow, false, "quitonlastwindow" },
     { SettingsManager::Setting::MenuBarEnabled, false, "menubarenabled" },
     { SettingsManager::Setting::FullScreenDetails, false, "fullscreendetails" },
     { SettingsManager::Setting::CtrlDragWindow, false, "ctrldragwindow" },
+    { SettingsManager::Setting::SystemTitleBar, false, "systemtitlebar" },
     // Image settings
     { SettingsManager::Setting::FilteringEnabled, true, "filteringenabled" },
     { SettingsManager::Setting::ScalingEnabled, true, "scalingenabled" },
     { SettingsManager::Setting::ScalingTwoEnabled, true, "scalingtwoenabled" },
-    { SettingsManager::Setting::ScaleFactor, 25, "scalefactor" },
+    { SettingsManager::Setting::ScaleFactor, 5, "scalefactor" },
     { SettingsManager::Setting::ScrollZoom, 1, "scrollzoom" },
     { SettingsManager::Setting::FractionalZoom, false, "fractionalzoom" },
     { SettingsManager::Setting::CursorZoom, true, "cursorzoom" },
     { SettingsManager::Setting::CropMode, 0, "cropmode" },
-    { SettingsManager::Setting::PastActualSizeEnabled, true, "pastactualsizeenabled" },
+    { SettingsManager::Setting::PastActualSizeEnabled, false, "pastactualsizeenabled" },
     { SettingsManager::Setting::ColorSpaceConversion, 1, "colorspaceconversion" },
     // Miscellaneous settings
     { SettingsManager::Setting::Language, "system", "language" },
@@ -65,8 +69,80 @@ static QVector<QString> settingKeys;
 SettingsManager::SettingsManager(QObject *parent) : QObject(parent)
 {
     initializeSettingDataCache();
+    migrateFromUpstreamDefaults();
     loadSettings();
     loadTranslation();
+}
+
+void SettingsManager::migrateFromUpstreamDefaults()
+{
+    QSettings settings;
+    // A step number, so a settings file already migrated by an earlier build still gets the
+    // later steps.
+    const int done = settings.value("eogmigration", 0).toInt();
+    if (done >= 2)
+        return;
+
+    if (done < 1)
+        migrateStep1(settings);
+
+    // Step 2: F now toggles fit and Ctrl+0 is actual size, as in eog. Saved copies of the old
+    // defaults would clash with them.
+    settings.beginGroup("shortcuts");
+    if (settings.contains("mirror")
+        && settings.value("mirror").toStringList()
+                == QStringList(QKeySequence(Qt::Key_F).toString()))
+        settings.remove("mirror");
+    if (settings.contains("resetzoom")
+        && settings.value("resetzoom").toStringList()
+                == QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()))
+        settings.remove("resetzoom");
+    // The earlier build of this fork saved Actual Size as 1 alone; it now also has Ctrl+0.
+    if (settings.contains("actualsize")
+        && settings.value("actualsize").toStringList()
+                == QStringList(QKeySequence(Qt::Key_1).toString()))
+        settings.remove("actualsize");
+    settings.endGroup();
+
+    settings.setValue("eogmigration", 2);
+}
+
+void SettingsManager::migrateStep1(QSettings &settings)
+{
+    settings.beginGroup("options");
+    if (settings.contains("scalefactor") && settings.value("scalefactor").toInt() == 25)
+        settings.remove("scalefactor");
+    if (settings.contains("pastactualsizeenabled")
+        && settings.value("pastactualsizeenabled").toBool())
+        settings.remove("pastactualsizeenabled");
+    if (settings.contains("minwindowresizedpercentage")
+        && settings.value("minwindowresizedpercentage").toInt() == 20)
+        settings.remove("minwindowresizedpercentage");
+    if (settings.contains("maxwindowresizedpercentage")
+        && settings.value("maxwindowresizedpercentage").toInt() == 70)
+        settings.remove("maxwindowresizedpercentage");
+    settings.endGroup();
+
+    const auto bindings = [](QKeySequence::StandardKey key) {
+        QStringList strings;
+        const auto sequences = QKeySequence::keyBindings(key);
+        for (const auto &sequence : sequences)
+            strings << sequence.toString();
+        return strings;
+    };
+    QStringList oldZoomIn = bindings(QKeySequence::ZoomIn);
+    const QString ctrlEqual = QKeySequence(Qt::CTRL | Qt::Key_Equal).toString();
+    if (!oldZoomIn.contains(ctrlEqual))
+        oldZoomIn << ctrlEqual;
+    const QStringList oldZoomOut = bindings(QKeySequence::ZoomOut);
+
+    // A saved upstream default would also clash with the new Ctrl +/- level actions.
+    settings.beginGroup("shortcuts");
+    if (settings.contains("zoomin") && settings.value("zoomin").toStringList() == oldZoomIn)
+        settings.remove("zoomin");
+    if (settings.contains("zoomout") && settings.value("zoomout").toStringList() == oldZoomOut)
+        settings.remove("zoomout");
+    settings.endGroup();
 }
 
 QString SettingsManager::getSystemLanguage() const

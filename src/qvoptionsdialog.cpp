@@ -74,6 +74,9 @@ QVOptionsDialog::QVOptionsDialog(QWidget *parent) : QDialog(parent), ui(new Ui::
     ui->hideTitlebarCheckbox->hide();
     ui->quitOnLastWindowCheckbox->hide();
 #endif
+#ifndef Q_OS_LINUX
+    ui->systemTitleBarCheckbox->hide();
+#endif
 
 // Hide language selection below 5.12, as 5.12 does not support embedding the translations :(
 #if (QT_VERSION < QT_VERSION_CHECK(5, 12, 0))
@@ -188,6 +191,8 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     syncCheckbox(ui->quitOnLastWindowCheckbox, "quitonlastwindow", defaults, makeConnections);
     // ctrldragwindow
     syncCheckbox(ui->ctrlDragCheckbox, "ctrldragwindow", defaults, makeConnections);
+    // systemtitlebar
+    syncCheckbox(ui->systemTitleBarCheckbox, "systemtitlebar", defaults, makeConnections);
     // menubarenabled
     syncCheckbox(ui->menubarCheckbox, "menubarenabled", defaults, makeConnections);
     // fullscreendetails

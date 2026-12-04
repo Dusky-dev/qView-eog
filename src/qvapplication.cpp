@@ -94,12 +94,16 @@ bool QVApplication::event(QEvent *event)
 void QVApplication::openFile(MainWindow *window, const QString &file, bool resize)
 {
     window->setJustLaunchedWithImage(resize);
+    // Before openFile: an empty folder reports its (failed) load at once.
+    if (!window->isVisible())
+        window->showWhenLoaded();
     window->openFile(file);
 }
 
 void QVApplication::openFile(const QString &file, bool resize)
 {
-    auto *window = qvApp->getMainWindow(true);
+    // A window sized to its image is shown only once the image has loaded, already at its size.
+    auto *window = qvApp->getMainWindow(true, !resize);
 
     QVApplication::openFile(window, file, resize);
 }
@@ -136,16 +140,18 @@ void QVApplication::pickFile(MainWindow *parent)
     fileDialog->show();
 }
 
-MainWindow *QVApplication::newWindow()
+MainWindow *QVApplication::newWindow(bool show)
 {
     auto *w = new MainWindow();
-    w->show();
-    w->raise();
+    if (show) {
+        w->show();
+        w->raise();
+    }
 
     return w;
 }
 
-MainWindow *QVApplication::getMainWindow(bool shouldBeEmpty)
+MainWindow *QVApplication::getMainWindow(bool shouldBeEmpty, bool showNewWindow)
 {
     // Attempt to use from list of last active windows
     for (const auto &window : qAsConst(lastActiveWindows)) {
@@ -177,7 +183,7 @@ MainWindow *QVApplication::getMainWindow(bool shouldBeEmpty)
     }
 
     // If there are no valid ones, make a new one.
-    auto *window = newWindow();
+    auto *window = newWindow(showNewWindow);
     return window;
 }
 

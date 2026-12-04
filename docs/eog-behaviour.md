@@ -1,0 +1,288 @@
+# Making qView behave like Eye of GNOME
+
+Reference: eog at `a33e424` (`src/eog-scroll-view.c`). Base: qView at `b8b993a`.
+
+## Performance baseline (unmodified qView)
+
+Bench: `tests/bench_viewer.cpp`, run with `tests/run_bench.sh build 5` (medians of 5 runs).
+Release build, Qt 6.4.2, `QT_QPA_PLATFORM=offscreen`, 4-core cloud container, 1280x800 view.
+Offscreen numbers are only useful to compare builds on the same machine; they say
+nothing about how smooth zooming feels on a real screen.
+
+```
+first_load_4000x3000_jpg                87.97 ms  (n=5)
+next_paced_median                       37.81 ms  (n=5)
+previous_rapid_median                   94.24 ms  (n=5)
+zoom_step_repaint_median                 1.26 ms  (n=5)
+zoom_step_repaint_max                    1.68 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.53 ms  (n=5)
+load_12000x9000_png                   1167.74 ms  (n=5)
+large_zoom_step_repaint_median           1.39 ms  (n=5)
+peak_rss                              1144.62 MiB  (n=5)
+```
+
+- `next_paced`: next image after a 400 ms pause (neighbour preload has finished).
+- `previous_rapid`: previous image with no pause (preload cannot keep up).
+- `zoom_step_repaint`: one zoom step plus a forced repaint, 20 in and 20 out.
+- `zoom_settle`: one step until the delayed smooth rescale (50 ms timer) is painted.
+- `peak_rss`: whole run, including a 12000x9000 PNG.
+
+## After the changes
+
+Same machine, same bench. With the new defaults (5% step, so the 20 zoom steps cover a
+much smaller range than the baseline's 25% steps):
+
+```
+first_load_4000x3000_jpg                96.03 ms  (n=5)
+next_paced_median                       37.16 ms  (n=5)
+previous_rapid_median                   93.16 ms  (n=5)
+zoom_step_repaint_median                 1.28 ms  (n=5)
+zoom_step_repaint_max                    1.68 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.18 ms  (n=5)
+load_12000x9000_png                   1215.18 ms  (n=5)
+large_zoom_step_repaint_median           1.36 ms  (n=5)
+peak_rss                              1142.58 MiB  (n=5)
+```
+
+With `scalefactor=25` and `pastactualsizeenabled=true`, so the zoom rows are like for like:
+
+```
+first_load_4000x3000_jpg                99.94 ms  (n=5)
+next_paced_median                       38.88 ms  (n=5)
+previous_rapid_median                   96.72 ms  (n=5)
+zoom_step_repaint_median                 1.31 ms  (n=5)
+zoom_step_repaint_max                    1.80 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.71 ms  (n=5)
+load_12000x9000_png                   1164.98 ms  (n=5)
+large_zoom_step_repaint_median           1.37 ms  (n=5)
+peak_rss                              1143.10 MiB  (n=5)
+```
+
+Every number is within run-to-run noise of the baseline (single runs of
+`first_load` vary between about 82 and 101 ms).
+
+### Upstream and this branch, extended bench
+
+The bench now also times zooming a 12000x9000 PNG to twice its fitted size and waiting
+for the delayed smooth rescale (the expensive path, which runs after each burst of
+steps). Both builds use the same bench file, each with its own defaults:
+
+upstream `b8b993a`:
+```
+first_load_4000x3000_jpg                86.56 ms  (n=5)
+next_paced_median                       34.52 ms  (n=5)
+previous_rapid_median                   82.73 ms  (n=5)
+zoom_step_repaint_median                 1.02 ms  (n=5)
+zoom_step_repaint_max                    1.47 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.12 ms  (n=5)
+load_12000x9000_png                   1143.29 ms  (n=5)
+large_zoom_2x_fit_settle_incl_50ms_timer      75.21 ms  (n=5)
+large_zoom_step_repaint_median           0.97 ms  (n=5)
+peak_rss                              1144.96 MiB  (n=5)
+```
+
+this branch:
+```
+first_load_4000x3000_jpg                90.79 ms  (n=5)
+next_paced_median                       38.41 ms  (n=5)
+previous_rapid_median                   95.63 ms  (n=5)
+zoom_step_repaint_median                 1.28 ms  (n=5)
+zoom_step_repaint_max                    1.68 ms  (n=5)
+zoom_settle_incl_50ms_timer             61.53 ms  (n=5)
+load_12000x9000_png                   1218.47 ms  (n=5)
+large_zoom_2x_fit_settle_incl_50ms_timer      77.23 ms  (n=5)
+large_zoom_step_repaint_median           1.29 ms  (n=5)
+peak_rss                              1142.79 MiB  (n=5)
+```
+
+The smooth rescale takes about 25 ms after its 50 ms timer on both. Running the two
+builds alternately (three rounds of three runs) puts this branch within ±10% of upstream
+on every row, ahead about as often as behind. With 5% steps the rescale runs after each
+pause in zooming, as before; its cost per run is unchanged.
+
+### Final round (all changes, including panning, keys and drag-out)
+
+Upstream `b8b993a` and this branch run alternately, three rounds of two runs each; each
+cell is one round's median.
+
+```
+                                         upstream                 this branch
+first_load_4000x3000_jpg                 90.71  87.77  88.43       77.88  82.98  82.67 ms
+next_paced_median                        35.69  33.19  36.56       33.64  34.64  34.31 ms
+previous_rapid_median                    92.33  84.60  91.53       81.77  82.75  86.41 ms
+zoom_step_repaint_median                  1.22   1.08   1.22        0.98   1.01   1.06 ms
+zoom_step_repaint_max                     1.57   1.78   1.64        1.39   1.40   1.43 ms
+zoom_settle_incl_50ms_timer              61.54  61.55  61.50       61.06  60.82  60.81 ms
+load_12000x9000_png                    1165.06 1063.08 1140.11   1085.12 1071.22 1108.60 ms
+large_zoom_2x_fit_settle_incl_50ms_timer 77.29  75.98  76.44       61.60  77.38  79.15 ms
+large_zoom_step_repaint_median            1.19   0.98   1.08        1.13   1.11   1.06 ms
+peak_rss                               1145.36 1145.29 1145.26   1143.64 1143.78 1143.58 MiB
+```
+
+No row is slower beyond run-to-run noise.
+
+## What changed
+
+| Behaviour | Now | Where |
+|---|---|---|
+| Zoom units | 1.0 = one image pixel per logical screen pixel | `QVGraphicsView::getZoomLevel` |
+| Limits | 2% to 2000%, clamped; never below 1 px a side | `QVZoom::clampedTarget` |
+| Step | 5% per notch or key, at least one percentage point | `QVZoom::steppedZoom`, `scalefactor` default 5 |
+| Anchor | point under the cursor stays put; smaller-than-view axes are centred; no gaps at edges | `QVGraphicsView::placeImage` |
+| Fit | no margin, as eog's `zoom_fit_scale`; no upscaling in a window; fullscreen upscales | `QVZoom::fitZoom`, `fitInViewMarginless` |
+| First display | window sized like `eog_window_obtain_desired_size`: image + 52 x 54 px (measured from eog 50.4 on KDE Plasma, Wayland), at most 85% of the screen, at least 360x350; an image that fits opens at 100% with a 26 px border left and right and 27 px top and bottom. As in eog, only the window of a launch with an image is sized; opening another file keeps the window size. A window opened for an image is shown only once the image has loaded (or failed to), already at that size, as eog presents its window after preparing the image; on KWin a window shown first at 640 x 480 got that size back | `MainWindow::setWindowSize`, `MainWindow::showWhenLoaded` |
+| Resize | fitted stays fitted; zoomed keeps its zoom | `resizeEvent` |
+| Panning | every pan is clamped so no gap opens at an edge; the middle button pans (it used to reset the zoom) | `keepImageInView`, `mousePressEvent` |
+| Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy, move or link; copy by default). In wheel-scrolls mode a left drag always drags out, as eog | `mousePressEvent`, `startDragOut` |
+| File moved away | if a drop target moves the file, the next file is shown, as after deleting it in qView | `dragOutFinished`, `MainWindow::currentFileRemoved` |
+| Folder watch | the current folder is watched, as eog's list store does with a `GFileMonitor` (`file_monitor_changed_cb` in `eog-list-store.c`): files added join the list; a file removed, moved or renamed by any program leaves it; if it was on show, the next file is shown, or the new last one if it was last (no wrap round), and the last file gone leaves an empty window, as eog's `eog_window_list_store_image_removed` (`MIN (position, n_images - 1)`). Bursts are handled once, 250 ms after they settle, and never while a file is loading (so qView's own rename does not jump to a neighbour). Re-listing 10,000 files takes 12–48 ms | `QVImageCore::folderWatcher`, `removeCurrentFileIfGone` |
+| Keys | `=`/`+`/`-` (and keypad) step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels; `1`, `Ctrl+0` (and keypad) 100%; `F` toggles fit | `shortcutmanager.cpp` (eog: accels in `eog-application.c`) |
+| Fullscreen | small images are enlarged in fullscreen and refit on leaving it | `MainWindow::fullscreenChanged` |
+| Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
+| Settings | saved values equal to upstream's old defaults are dropped once (a step counter, `eogmigration`), so existing users get the new defaults; values they chose are kept | `SettingsManager::migrateFromUpstreamDefaults` |
+| Slim bar | eog's header-bar controls in a bar under the window manager's title bar: zoom out, the zoom level (type a value such as `150` or `150%` and press Enter; Escape or leaving the field puts the current value back), a ▾ menu with Best fit and eog's levels 33% to 2000%, zoom in, fullscreen, and a ⋮ menu in eog's order (Open, Open With, Image Properties, Slideshow, Preferences, About). Zoom in is off at 2000% and zoom out at the smallest zoom, as eog. No file name (the title bar shows it). Native style, no colours of its own; hidden in fullscreen; counted in the first-display size, so the 26/27 px border stays. Used as it is only with "Use the system title bar" (Options); otherwise it is the one bar below | `QVZoomBar`, `QVGraphicsView::zoomLevelChanged`, `QVZoom::formatPercent`/`parsePercent` |
+| One bar | on Linux the bar is the window's title bar, as eog's header bar: the window is frameless; the bar adds the file name (centred, shortened with "…", whole in the tooltip) and minimise, maximise/restore and close. Dragging the bar's empty space moves the window and a double-click maximises, both done by the window manager (so KWin's snapping and tiling work); a right-click opens the window manager's window menu (X11 `_GTK_SHOW_WINDOW_MENU`; Wayland `xdg_toplevel.show_window_menu`, Qt 6.5 and later). 5 px grips inside the edges resize (16 px corners); a 1 px outline marks the edge; KWin draws a shadow (24 px, from `KWindowShadow`). Grips, outline and shadow go while maximised or fullscreen. The window can't get narrower than the bar's controls plus 60 px of title. Each platform piece is optional at build time (a CMake status line for each): without one, that feature is missing and the window still works. "Use the system title bar" (Options, Linux, new windows) brings back the window manager's title bar with the slim bar under it | `QVWindowFrame`, `QVWindowPlatform`, `QVZoomBar::setWindowControls` |
+
+## Checked headless (xvfb and offscreen)
+
+- First display through the real `MainWindow`: centred, border on every side (screenshots).
+- A drag-out starts on a fitted image with the file URL only and no image data
+  (offscreen platform only; under xcb a drag needs a real pointer), and none on a pannable one.
+- Double-click still toggles fullscreen; the middle button pans a zoomed image.
+- `F`, `Ctrl+0`, keypad `1`, `+`, `-` through the real window's shortcuts.
+- A drag-out offers copy, move and link; a file moved away (now, or a second later)
+  makes the window show the next file, exactly once (no skip when the folder watch sees it too).
+- Folder watch: another file removed or added updates the list and keeps the image; the
+  image on show moved away shows the next one; 100 new files in a burst are one refresh;
+  qView's own rename and delete do not skip a file; the last file, and the whole folder,
+  removed leave an empty window; the last file in the list moved away shows the new last
+  one (folder looping on and off). Mutation checks: without the watch, three of the four
+  folder tests fail; without the debounce the burst test fails (10 refreshes); without the
+  load guard the rename test fails; without the last-file rule the last-file test fails.
+- Bench after the folder watch, three interleaved runs against the previous head: every
+  number within noise (for example first load 89–101 ms against 90–94 ms, zoom repaint
+  1.05–1.09 ms against 1.06–1.25 ms, peak memory the same).
+- eog 45.3 itself, run headless (Xvfb 1920x1080, openbox): small images open at 100% with
+  a 5 px border; large ones fill a window of at most 85% of the screen. On a real desktop the
+  border is larger: the user's eog 50.4 on KDE Plasma (Wayland) shows 26 px left and right
+  and 27 px top and bottom around a 725 x 656 image, which is what qeog now uses. The figure
+  comes from GTK's window allocation (eog's `deco = window - view`), so it may differ with
+  another GTK theme; it could not be re-measured here, because the installed eog has no
+  debug output.
+- Under headless Weston (`QT_QPA_PLATFORM=wayland`), the suite passes apart from
+  `mainWindowEogKeys`, which fails the same way before and after this change: key clicks
+  do not reach the window's shortcuts there. The keys work on the user's KDE Wayland desktop.
+- Rotated, mirrored and flipped, animated GIF and SVG images; the whole behaviour suite
+  also passes with `QT_SCALE_FACTOR=2`.
+- Slim bar: the field follows wheel, keys, buttons, fit, refit on resize, a new file,
+  rotation and closing the image; typing a value, Escape and focus-out; the menus; limits at
+  2000% and at the smallest zoom; nothing enabled with no image. `I` reaches the window with
+  the bar's menu copies present; after a value is typed, `F` reaches the window and Escape
+  in the field only restores the value (xcb and offscreen). Right-click on the bar offers
+  no menu; fullscreen hides it; closing one of two windows leaves the other's ⋮ menu working.
+  The real binary (Qt 6 and Qt 5, Xvfb with openbox) quits with exit code 0 on `Ctrl+Q` and
+  on closing the window, and the bar is destroyed once. Real binary under Xvfb at 2560x1440: a 725 x 656
+  image opens at 777 x 741 (the window without the bar is 777 x 710; the bar is 31 px).
+- Under headless Weston the suite needs `QT_IM_MODULE=compose` (without it Qt's Wayland text
+  input crashes when a test types into the field); `mainWindowZoomBarKeys` fails there the
+  same way as `mainWindowEogKeys` (key clicks do not reach shortcuts on headless Weston).
+- Bench with the bar, three interleaved runs against the previous head: zoom repaint
+  1.08–1.33 ms against 1.10–1.36 ms; a zoom step in a whole window with the bar (new
+  `zoom_step_with_bar_median`) 1.31–1.51 ms; peak memory 1151.6 against 1143.9 MiB, where
+  the new run also builds a whole window for the bar bench. Every other row within noise.
+- No two default shortcuts share a key.
+- Builds and tests pass on Qt 6.4 and Qt 5.15; clang-tidy is clean on changed files; no new
+  clang-format violations (upstream already has some with clang-format 18).
+
+- One bar (Qt 6.4 and 5.15, offscreen and xcb): grips on the edges with the right cursors
+  and corner rule, the outline's 1 px mask, minimum width with the title shortened and every
+  button in the bar, double-click maximising and restoring, maximised and fullscreen hiding
+  grips and outline, the setting (also for "New Window"), the shadow's tiles, the minimum
+  width following a larger font, and the whole title in a tooltip when shortened. A
+  double-click on a disabled control (the zoom field with no image passes its clicks on to the
+  bar) doesn't maximise. Mutation checks: a plain label for the title, a minimum width without
+  the spacing, or treating controls as empty space, fail the tests.
+- First open: the window is first shown at its final size (both layouts, menu bar on and
+  off), after a missing file, an empty folder and a broken PNG too, and the welcome dialog
+  comes with the window. `tests/check_first_open_kwin.sh` runs the real binary under a
+  private KWin 5.27 (`kwin_wayland --virtual`, Qt 6.4 and Qt 5.15): a 725 x 656 PNG opens at
+  777 x 741 with no configure at 640 x 480 and no decoration request; with the window shown
+  before the load (the old order) it ends at 640 x 480 and the script fails. The Qt 5 build
+  sends KWin its shadow (`org_kde_kwin_shadow`).
+- Real binaries under Xvfb with openbox (Qt 6 and Qt 5): frameless; dragging the title moves
+  the window; a double-click maximises and restores; a corner grip resizes; the fullscreen
+  button and Escape; the narrowest window (343 px) keeps every control and the title;
+  right-click (the menu request; openbox shows none) then `Ctrl+Q`, and the close button,
+  exit 0.
+- Bench of the one bar, three interleaved runs against `bdc4529`: every row within noise
+  (first load 77–91 ms against 78–83 ms, zoom repaint 1.05–1.21 ms against 1.03–1.18 ms,
+  12000 x 9000 PNG load 1.10–1.16 s against 1.08–1.17 s, peak memory the same). Panning a
+  zoomed image in a 1200 x 900 window costs the same with the grips and outline over the view
+  (the view repaints its whole viewport on every pan step either way).
+- Cost of showing the window once its image has loaded (launch to window, Xvfb 2560x1440):
+  a 4000 x 3000 JPEG 190–200 ms (was 65 ms for an empty 640 x 480 window, then the image);
+  a 12000 x 9000 noise PNG (273 MB) 2.4 s (was 60 ms empty, the image at the same 2.4 s).
+
+## Not verified here (needs a real desktop)
+
+- Dropping the dragged file into another program, and the drag icon's look.
+- How zooming and panning feel on a real screen, and a side-by-side with eog.
+- macOS (titlebar overlay offsets) and Windows; real high-DPI screens.
+- Pinch and native zoom gestures (they go through the same clamped `zoom()`).
+- The slim bar on KDE Plasma (Breeze): whether it blends into the title bar, and its icons.
+  macOS and Windows: not checked at all.
+- One bar on the user's KDE: first open at eog's size under KWin 6 / Qt 6.12 (fixed here
+  only under KWin 5.27 / Qt 6.4); resizing from the grips; the X11 window menu (openbox
+  ignores the request; needs a KDE X11 session); the Qt 6 shadow (KF6) and the Wayland window
+  menu (Qt 6.5+ lines), which compile only there; a screenshot next to eog; the keys again.
+  The bar was rebuilt after the spikes, so also again: dragging, snapping and double-click on
+  Wayland; the shadow coming back after maximise and restore; the three CMake status lines.
+- Several screens: a window is sized before it is shown, against the screen Qt reports for
+  it (usually the primary one), not the one KWin then puts it on; with screens of different
+  sizes the 85% cap may come from the wrong one.
+
+## Differences from eog that remain
+
+- Background: eog's is black, qView's dark grey (`#212121`, a setting).
+- eog shrinks the window only when the image does not fit the whole screen; qView uses
+  its existing max-window setting (now 85%) as the trigger.
+- With the wheel set to scroll, `Ctrl`+left drag still moves the window (a qView feature)
+  rather than panning as in eog.
+- Keys outside the four requests keep qView's defaults: rotate (`Up`/`Down`; eog `Ctrl+R`,
+  `Ctrl+Shift+R`), random (`R`; eog `Ctrl+M`), slideshow (none; eog `F5`, which is
+  Reload in qView), file info (`I`). Mirror and Reset Zoom now have no default key, as
+  eog has none; both can be bound in the settings.
+- eog's drag also offers "ask"; Qt has no such action.
+- When the image on show is changed in place by another program, eog reloads it (or, if
+  it was edited in eog, asks in an info bar). qView does not yet: a folder watch does not
+  report writes to an existing file, so this needs a watch on the file itself.
+- A file removed outside qView follows qView's "after deleting" setting: with "do nothing"
+  the window goes empty, where eog always shows a neighbour. qView's own delete keeps
+  upstream's behaviour (it wraps to the first file when the last one is deleted and folder
+  looping is on); only removals from outside use eog's "new last file" rule.
+- eog's list uses its own image MIME list and skips names that start with a dot; the folder
+  watch uses qView's existing file filter and its "skip hidden files" setting.
+
+- The slim bar has no Save, Save As, Print, Set as Wallpaper, Show Presenter, the Show
+  submenu or Keyboard Shortcuts: qView has no such actions (its shortcuts are in its
+  Preferences).
+- eog's header bar has rounded top corners and a GTK-drawn shadow; qeog's window is square,
+  with a 1 px outline and KWin's shadow (other window managers draw none).
+- In fullscreen eog shows a toolbar of its own when the pointer reaches the top; qeog hides
+  the bar in fullscreen.
+- The window buttons are qeog's own (icon theme, or text), not the window manager's, and
+  always minimise, maximise, close in that order at the right.
+- Not yet ported: eog's previous/next and rotate buttons over the image (with a setting to
+  hide them), eog's settings and layout, and the Properties sidebar.
+
+## Open questions
+
+- F11 does not enter fullscreen: upstream qView's `d0c945a` (April 2026) dropped the
+  "Full Screen" shortcut entry, so the F11 fix-up after it now applies to "Flip". eog's
+  fullscreen key is F11; not changed in this branch.
+
+- 100% now means actual pixels, as in eog. The original request described 100% as the
+  whole image; the fitted view now shows its real percentage instead.
+- eog's one-point minimum step makes steps larger below about 20%.
+- The fork still uses upstream's settings name internally. It will become its own app
+  (to be renamed later), so sharing a settings file with upstream qView is not a concern.

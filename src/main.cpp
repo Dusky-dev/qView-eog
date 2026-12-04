@@ -32,8 +32,10 @@ int main(int argc, char *argv[])
     parser.process(app);
 #endif
 
-    auto *window = QVApplication::newWindow();
-    if (!parser.positionalArguments().isEmpty())
+    // With an image, the window appears once the image has loaded, already at its size.
+    const bool hasFile = !parser.positionalArguments().isEmpty();
+    auto *window = QVApplication::newWindow(!hasFile);
+    if (hasFile)
         QVApplication::openFile(window, parser.positionalArguments().constFirst(), true);
 
     const int ret = QApplication::exec();

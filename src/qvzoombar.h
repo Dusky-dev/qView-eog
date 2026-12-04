@@ -1,0 +1,69 @@
+#ifndef QVZOOMBAR_H
+#define QVZOOMBAR_H
+
+#include <QToolBar>
+
+class QLabel;
+class QLineEdit;
+class QMenu;
+class QToolButton;
+class QVGraphicsView;
+
+// The slim bar under the title bar: eog's header-bar controls (zoom entry, fullscreen, gear
+// menu; eog-window.c and eog-zoom-entry.c).
+class QVZoomBar : public QToolBar
+{
+    Q_OBJECT
+
+public:
+    explicit QVZoomBar(QVGraphicsView *view, QWidget *parent);
+    ~QVZoomBar() override;
+
+    void setZoomLevel(qreal level);
+
+    QLineEdit *zoomField() const { return field; }
+    QMenu *zoomMenu() const { return levelMenu; }
+    QMenu *gearMenu() const { return menu; }
+
+    // The title and the window buttons, for a window without the system title bar.
+    void setWindowControls(bool on);
+    bool hasWindowControls() const { return windowControls; }
+    // Shown shortened with "…" when it doesn't fit; the tooltip then has all of it.
+    void setTitle(const QString &title);
+    void setMaximizedLook(bool maximized);
+    // The narrowest the bar can be with every control in view (the title gets 60 px).
+    int controlsMinimumWidth() const;
+    QLabel *titleLabel() const { return title; }
+
+signals:
+    void fullscreenRequested();
+    // A ⋮ menu entry (a clone of a qView action) was chosen.
+    void menuActionTriggered(QAction *action);
+    void minimizeRequested();
+    void maximizeToggleRequested();
+    void closeRequested();
+
+protected:
+    bool event(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    QVGraphicsView *view;
+    QLineEdit *field = nullptr;
+    QToolButton *zoomIn = nullptr;
+    QToolButton *zoomOut = nullptr;
+    QMenu *levelMenu = nullptr;
+    QMenu *menu = nullptr;
+
+    void updateTitleText();
+
+    bool windowControls = false;
+    QString fullTitle;
+    QLabel *title = nullptr;
+    QToolButton *maximizeButton = nullptr;
+    QAction *spacerAction = nullptr;
+    QAction *titleAction = nullptr;
+    QList<QAction *> windowActions;
+};
+
+#endif // QVZOOMBAR_H

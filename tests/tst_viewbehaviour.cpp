@@ -1,0 +1,1913 @@
+// Behaviour of the image view that is meant to match Eye of GNOME.
+#include <QtTest>
+#include <QGraphicsPixmapItem>
+#include <QImage>
+#include <QScrollBar>
+#include <QRandomGenerator>
+#include <QTemporaryDir>
+#include <QWheelEvent>
+
+#include "qvapplication.h"
+#include "qvgraphicsview.h"
+#include "mainwindow.h"
+#include <QDrag>
+#include <QSettings>
+#include <QScreen>
+#include "settingsmanager.h"
+#include "zoommath.h"
+#include "qvzoombar.h"
+#include "qvinfodialog.h"
+#include "qvwelcomedialog.h"
+#include "qvwindowframe.h"
+#include "qvwindowplatform.h"
+#include "actionmanager.h"
+#include <QLabel>
+#include <QLayout>
+#include <QLineEdit>
+#include <QMenu>
+#include <QToolButton>
+#include <QToolTip>
+
+// Sorts first: the Open With menus show only 10 apps.
+static const QString fakeViewerName = QStringLiteral("0 qeog test viewer");
+
+class ViewBehaviourTests : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+
+    void largeImageFitsWithBorder();
+    void smallImageShownAtActualSize();
+    void zoomClampsAtTwentyTimes();
+    void zoomClampsAtTwoPercent();
+    void wheelStepIsFivePercent();
+    void wheelKeepsPointUnderCursor();
+    void smallImageStaysCentred();
+    void fittedImageRefitsOnResize();
+    void zoomedImageKeepsZoomOnResize();
+    void movableOnlyWhenLargerThanView();
+    void leftDragPansZoomedImage();
+    void preferredLevelJumps();
+    void shiftWheelScrollsSideways();
+    void ctrlWheelScrollsVertically();
+    void eogZoomShortcuts();
+    void dragOutStartsWithUrlOnly();
+    void noDragOutWhenMovable();
+    void mainWindowFirstDisplay();
+    void fittedImageIsNeverMovable();
+    void panningNeverLeavesGap();
+    void middleButtonIgnoredWhenNotMovable();
+    void wheelScrollModeLeftDragDragsOut();
+    void mainWindowDoubleClickAndMiddleButton();
+    void migratesOnlyUpstreamDefaults();
+    void noDuplicateDefaultShortcuts();
+    void rotatedImageStaysFitted();
+    void mirroredAndFlippedZoomKeepsAnchor();
+    void animatedGifFitsAndZooms();
+    void svgFitsAndZooms();
+    void fullscreenEnlargesSmallImage();
+    void toggleFitLeavesZoomAlone();
+    void mainWindowEogKeys();
+    void dragOutMoveShowsNextFile();
+    void folderWatchFollowsDisk();
+    void folderWatchKeepsQViewOwnChanges();
+    void folderWatchLastFileAndFolderRemoved();
+    void folderWatchLastInListShowsNewLast();
+    void zoomSignalFollowsEveryPath();
+    void zoomSignalOnLoadAndClose();
+    void zoomBarControls();
+    void zoomBarWithoutImage();
+    void zoomBarLimitsLikeEog();
+    void mainWindowZoomBar();
+    void mainWindowZoomBarKeys();
+    void zoomBarWindowControls();
+    void windowFrameEdges();
+    void windowFrameLayout();
+    void windowFrameStates();
+    void windowFrameSetting();
+    void windowShadowSource();
+    void newWindowFirstShowSize_data();
+    void newWindowFirstShowSize();
+    void newWindowShowsAfterFailedLoad_data();
+    void newWindowShowsAfterFailedLoad();
+    void newWindowWelcomeDialog();
+
+private:
+    bool load(const QString &path);
+    void wheel(const QPoint &pos, int delta, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    QRectF imageRectInViewport() const;
+
+    QTemporaryDir dir;
+    QString largePath;
+    QString smallPath;
+    QVGraphicsView *view = nullptr;
+};
+
+void ViewBehaviourTests::initTestCase()
+{
+    QVERIFY(dir.isValid());
+    // No welcome dialog over the test windows (it takes their input); newWindowWelcomeDialog
+    // clears this itself.
+    QSettings().setValue("firstlaunch", true);
+    largePath = dir.filePath("large.png");
+    smallPath = dir.filePath("small.png");
+
+    QImage large(4000, 3000, QImage::Format_RGB32);
+    large.fill(Qt::darkCyan);
+    QVERIFY(large.save(largePath));
+    QImage small(200, 100, QImage::Format_RGB32);
+    small.fill(Qt::darkRed);
+    QVERIFY(small.save(smallPath));
+}
+
+void ViewBehaviourTests::init()
+{
+    view = new QVGraphicsView();
+    view->resize(1000, 800);
+    view->show();
+    QVERIFY(QTest::qWaitForWindowExposed(view));
+}
+
+void ViewBehaviourTests::cleanup()
+{
+    delete view;
+    view = nullptr;
+}
+
+bool ViewBehaviourTests::load(const QString &path)
+{
+    QSignalSpy spy(view, &QVGraphicsView::fileChanged);
+    view->loadFile(path);
+    return !spy.isEmpty() || spy.wait(10000);
+}
+
+void ViewBehaviourTests::wheel(const QPoint &pos, int delta, Qt::KeyboardModifiers modifiers)
+{
+    QWheelEvent event(QPointF(pos), QPointF(view->viewport()->mapToGlobal(pos)), QPoint(),
+                      QPoint(0, delta), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(view->viewport(), &event);
+}
+
+QRectF ViewBehaviourTests::imageRectInViewport() const
+{
+    const QSize imageSize = view->getCurrentFileDetails().loadedPixmapSize;
+    const qreal zoom = view->getZoomLevel();
+    // The view's item may hold a rescaled pixmap; compute from the scene instead.
+    const auto items = view->scene()->items();
+    for (const QGraphicsItem *item : items) {
+        if (const auto *pixmapItem = dynamic_cast<const QGraphicsPixmapItem *>(item))
+            return view->viewportTransform().mapRect(pixmapItem->sceneBoundingRect());
+    }
+    return QRectF(QPointF(), QSizeF(imageSize) * zoom);
+}
+
+void ViewBehaviourTests::largeImageFitsWithBorder()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(view->isFitted());
+    // Like eog's fit: no margin, so the limiting side (width) touches both edges...
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(),
+                          QVZoom::fitMargin * view->viewport()->width() / 4000.0));
+    const QRectF rect = imageRectInViewport();
+    QVERIFY2(qAbs(rect.left()) <= 1.0 && qAbs(view->viewport()->width() - rect.right()) <= 1.0,
+             qPrintable(QString("left %1 right %2").arg(rect.left()).arg(rect.right())));
+    // ...and the other axis is centred.
+    QVERIFY(qAbs(rect.center().y() - QRectF(view->viewport()->rect()).center().y()) <= 1.0);
+    // ...and it is not pannable, so a left drag drags the file out.
+    QVERIFY(!view->isImageMovable());
+    // Zooming in fills the window edge to edge.
+    view->zoomIn();
+    view->zoomIn();
+    const QRectF zoomed = imageRectInViewport();
+    QVERIFY(zoomed.left() <= 0.5 && zoomed.right() >= view->viewport()->width() - 0.5);
+}
+
+void ViewBehaviourTests::smallImageShownAtActualSize()
+{
+    QVERIFY(load(smallPath));
+    QCOMPARE(view->getZoomLevel(), 1.0);
+    const QRectF rect = imageRectInViewport();
+    QVERIFY(qAbs(rect.width() - 200) <= 1.0);
+    const QPointF offCentre = rect.center() - QRectF(view->viewport()->rect()).center();
+    QVERIFY(qAbs(offCentre.x()) <= 1.0 && qAbs(offCentre.y()) <= 1.0);
+}
+
+void ViewBehaviourTests::zoomClampsAtTwentyTimes()
+{
+    QVERIFY(load(largePath));
+    for (int i = 0; i < 200; i++)
+        view->zoomIn();
+    QCOMPARE(view->getZoomLevel(), QVZoom::maxZoom);
+    QVERIFY(!view->isFitted());
+}
+
+void ViewBehaviourTests::zoomClampsAtTwoPercent()
+{
+    QVERIFY(load(largePath));
+    for (int i = 0; i < 400; i++)
+        view->zoomOut();
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), QVZoom::minZoom));
+}
+
+void ViewBehaviourTests::wheelStepIsFivePercent()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+    wheel(view->viewport()->rect().center(), 120);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.05));
+    wheel(view->viewport()->rect().center(), -120);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+}
+
+void ViewBehaviourTests::wheelKeepsPointUnderCursor()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const QPoint cursor(300, 250);
+    const QPointF before = view->mapToScene(cursor);
+    for (int i = 0; i < 10; i++)
+        wheel(cursor, 120);
+    // The same scene point is still under the cursor, within rounding.
+    const QPointF drift = view->viewportTransform().map(before) - QPointF(cursor);
+    QVERIFY2(qAbs(drift.x()) < 2.0 && qAbs(drift.y()) < 2.0,
+             qPrintable(QString("drifted %1,%2").arg(drift.x()).arg(drift.y())));
+}
+
+void ViewBehaviourTests::smallImageStaysCentred()
+{
+    QVERIFY(load(smallPath));
+    const QPoint corner(10, 10);
+    // Zoom out from a corner: once the image is smaller than the view it is centred, whatever
+    // the cursor position, and stays centred on the way back in.
+    for (int i = 0; i < 40; i++)
+        wheel(corner, -120);
+    for (int i = 0; i < 3; i++)
+        wheel(corner, 120);
+    const QRectF rect = imageRectInViewport();
+    QVERIFY(rect.width() < view->viewport()->width());
+    const QPointF offCentre = rect.center() - QRectF(view->viewport()->rect()).center();
+    QVERIFY2(qAbs(offCentre.x()) <= 1.0 && qAbs(offCentre.y()) <= 1.0,
+             qPrintable(QString("off centre by %1,%2").arg(offCentre.x()).arg(offCentre.y())));
+}
+
+void ViewBehaviourTests::fittedImageRefitsOnResize()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(view->isFitted());
+    const qreal before = view->getZoomLevel();
+    view->resize(500, 400);
+    QTest::qWait(50);
+    QVERIFY(view->isFitted());
+    QVERIFY(view->getZoomLevel() < before * 0.6);
+}
+
+void ViewBehaviourTests::zoomedImageKeepsZoomOnResize()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    view->resize(500, 400);
+    QTest::qWait(50);
+    QVERIFY(!view->isFitted());
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+    // No gap at the edges: a 4000 px wide image at 100% covers the view.
+    const QRectF rect = imageRectInViewport();
+    QVERIFY(rect.left() <= 0.5 && rect.right() >= view->viewport()->width() - 0.5);
+}
+
+void ViewBehaviourTests::movableOnlyWhenLargerThanView()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(!view->isImageMovable());
+    view->setZoomLevel(1.0);
+    QVERIFY(view->isImageMovable());
+    QVERIFY(load(smallPath));
+    QVERIFY(!view->isImageMovable());
+}
+
+void ViewBehaviourTests::leftDragPansZoomedImage()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const int before = view->horizontalScrollBar()->value();
+    QWidget *viewport = view->viewport();
+    QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
+    QMouseEvent move(QEvent::MouseMove, QPointF(400, 400),
+                     QPointF(viewport->mapToGlobal(QPoint(400, 400))), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
+    QApplication::sendEvent(viewport, &move);
+    QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(400, 400));
+    QCOMPARE(view->horizontalScrollBar()->value(), before + 100);
+}
+
+void ViewBehaviourTests::preferredLevelJumps()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(0.9);
+    view->zoomInToNextLevel();
+    QCOMPARE(view->getZoomLevel(), 1.0);
+    view->zoomInToNextLevel();
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1 / 0.75));
+    view->zoomOutToPreviousLevel();
+    view->zoomOutToPreviousLevel();
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1 / 1.5));
+}
+
+void ViewBehaviourTests::shiftWheelScrollsSideways()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const qreal zoom = view->getZoomLevel();
+    const int x = view->horizontalScrollBar()->value();
+    const int y = view->verticalScrollBar()->value();
+    wheel(QPoint(500, 400), -120, Qt::ShiftModifier);
+    QCOMPARE(view->getZoomLevel(), zoom);
+    QVERIFY(view->horizontalScrollBar()->value() != x);
+    QCOMPARE(view->verticalScrollBar()->value(), y);
+}
+
+void ViewBehaviourTests::ctrlWheelScrollsVertically()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const qreal zoom = view->getZoomLevel();
+    const int x = view->horizontalScrollBar()->value();
+    const int y = view->verticalScrollBar()->value();
+    wheel(QPoint(500, 400), -120, Qt::ControlModifier);
+    QCOMPARE(view->getZoomLevel(), zoom);
+    QCOMPARE(view->horizontalScrollBar()->value(), x);
+    QVERIFY(view->verticalScrollBar()->value() != y);
+}
+
+void ViewBehaviourTests::eogZoomShortcuts()
+{
+    auto &actions = qvApp->getActionManager();
+    const auto has = [&actions](const QString &key, const QKeySequence &sequence) {
+        return actions.getAction(key)->shortcuts().contains(sequence);
+    };
+    QVERIFY(has("zoomin", QKeySequence(Qt::Key_Equal)));
+    QVERIFY(has("zoomin", QKeySequence(Qt::Key_Plus)));
+    QVERIFY(has("zoomout", QKeySequence(Qt::Key_Minus)));
+    QVERIFY(has("zoominlevel", QKeySequence(Qt::CTRL | Qt::Key_Equal)));
+    QVERIFY(has("zoomoutlevel", QKeySequence(Qt::CTRL | Qt::Key_Minus)));
+}
+
+// Press and move past the drag distance; report whether a drag started and with what data.
+// Only on the offscreen platform, where QDrag::exec returns at once: the QDrag object is then
+// still alive (deleted later) straight after the move event.
+static bool dragFrom(QWidget *viewport, QStringList *urls, bool *hasImage,
+                     Qt::DropActions *actions = nullptr, Qt::DropAction *defaultAction = nullptr)
+{
+    QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
+    const QPoint far(500 + 3 * QApplication::startDragDistance(), 400);
+    QMouseEvent move(QEvent::MouseMove, QPointF(far), QPointF(viewport->mapToGlobal(far)),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &move);
+
+    const auto drags = viewport->parentWidget()->findChildren<QDrag *>();
+    bool started = false;
+    if (!drags.isEmpty() && drags.last()->mimeData()) {
+        started = true;
+        const QMimeData *mime = drags.last()->mimeData();
+        for (const QUrl &url : mime->urls())
+            *urls << url.toLocalFile();
+        *hasImage = mime->hasImage();
+        if (actions)
+            *actions = drags.last()->supportedActions();
+        if (defaultAction)
+            *defaultAction = drags.last()->defaultAction();
+    }
+    QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, far);
+    return started;
+}
+
+void ViewBehaviourTests::dragOutStartsWithUrlOnly()
+{
+    if (QGuiApplication::platformName() != "offscreen")
+        QSKIP("A drag needs a real pointer except on the offscreen platform");
+    QVERIFY(load(largePath));
+    QVERIFY(!view->isImageMovable());
+    QStringList urls;
+    bool hasImage = true;
+    Qt::DropActions actions;
+    Qt::DropAction defaultAction = Qt::IgnoreAction;
+    QVERIFY(dragFrom(view->viewport(), &urls, &hasImage, &actions, &defaultAction));
+    QCOMPARE(urls, QStringList{ QFileInfo(largePath).absoluteFilePath() });
+    QVERIFY(!hasImage);
+    // Like eog: copy, move or link, copy by default.
+    QCOMPARE(actions, Qt::CopyAction | Qt::MoveAction | Qt::LinkAction);
+    QCOMPARE(defaultAction, Qt::CopyAction);
+    // The view did not pan or reload.
+    QVERIFY(view->isFitted());
+}
+
+void ViewBehaviourTests::noDragOutWhenMovable()
+{
+    if (QGuiApplication::platformName() != "offscreen")
+        QSKIP("A drag needs a real pointer except on the offscreen platform");
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QStringList urls;
+    bool hasImage = false;
+    QVERIFY(!dragFrom(view->viewport(), &urls, &hasImage));
+}
+
+void ViewBehaviourTests::mainWindowFirstDisplay()
+{
+    // Through the real launch path (window sized to the first image), as eog 50.4 measured on
+    // KDE Plasma: an image that fits on screen opens at 100% in a view 52 x 54 px larger than
+    // the image, so it has a 26 px border left and right and 27 px top and bottom; a larger
+    // image is scaled to fit the window.
+    QString mediumPath = dir.filePath("medium.png");
+    QImage medium(600, 400, QImage::Format_RGB32);
+    medium.fill(Qt::white);
+    QVERIFY(medium.save(mediumPath));
+
+    for (const QString &path : { mediumPath, largePath }) {
+        MainWindow window;
+        window.setJustLaunchedWithImage(true);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *windowView = window.findChild<QVGraphicsView *>();
+        QVERIFY(windowView);
+        QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+        window.openFile(path);
+        QVERIFY(!spy.isEmpty() || spy.wait(10000));
+        QTest::qWait(300);
+
+        const QString shot =
+                QDir(qEnvironmentVariable("QV_TEST_SCREENSHOT_DIR", QDir::tempPath()))
+                        .filePath("first_display_" + QFileInfo(path).baseName() + ".png");
+        window.grab().save(shot);
+        qInfo().noquote() << "screenshot" << shot << "zoom" << windowView->getZoomLevel()
+                          << "viewport" << windowView->viewport()->size() << "screen"
+                          << window.screen()->size();
+
+        QVERIFY(windowView->isFitted());
+        QVERIFY(!windowView->isImageMovable());
+        const QRectF rect =
+                windowView->viewportTransform().mapRect(windowView->scene()->itemsBoundingRect());
+        const QRectF viewport = windowView->viewport()->rect();
+        QVERIFY(qAbs(rect.center().x() - viewport.center().x()) <= 1.0);
+        QVERIFY(qAbs(rect.center().y() - viewport.center().y()) <= 1.0);
+        const QSize screen = window.screen()->size();
+        const bool fitsOnScreen = 652 <= screen.width() * 0.85 && 454 <= screen.height() * 0.85;
+        if (path == mediumPath && fitsOnScreen) {
+            QCOMPARE(windowView->getZoomLevel(), 1.0);
+            QCOMPARE(windowView->viewport()->size(), QSize(652, 454));
+            QVERIFY(qAbs(rect.left() - 26) <= 0.5 && qAbs(rect.top() - 27) <= 0.5);
+        } else if (path == largePath) {
+            // Within 85% of the screen, touching the view on its limiting side.
+            // (eog's 360x350 minimum wins on a very small screen, as in eog.)
+            QVERIFY(window.width() <= qMax(screen.width() * 0.85, 360.0) + 1
+                    && window.height() <= qMax(screen.height() * 0.85, 350.0) + 1);
+            QVERIFY(qAbs(rect.width() - viewport.width()) <= 1.0
+                    || qAbs(rect.height() - viewport.height()) <= 1.0);
+        }
+        window.close();
+    }
+}
+
+void ViewBehaviourTests::fittedImageIsNeverMovable()
+{
+    // With no fit margin the image touches the view on one axis: rounding there must not
+    // make it pannable, at odd sizes and after the delayed smooth rescale.
+    const QList<QSize> viewSizes = { { 1001, 777 }, { 999, 601 }, { 641, 479 }, { 333, 1001 } };
+    for (const QString &path : { largePath, smallPath }) {
+        QVERIFY(load(path));
+        for (const QSize &size : viewSizes) {
+            view->resize(size);
+            QTest::qWait(120);
+            QVERIFY(view->isFitted());
+            QVERIFY2(!view->isImageMovable(),
+                     qPrintable(QString("%1 movable at %2x%3")
+                                        .arg(QFileInfo(path).fileName())
+                                        .arg(size.width())
+                                        .arg(size.height())));
+        }
+    }
+}
+
+void ViewBehaviourTests::mainWindowDoubleClickAndMiddleButton()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(largePath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+
+    // Middle button pans like eog (it no longer resets the zoom).
+    windowView->setZoomLevel(1.0);
+    const int before = windowView->horizontalScrollBar()->value();
+    QTest::mousePress(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(300, 200));
+    QMouseEvent move(QEvent::MouseMove, QPointF(250, 200),
+                     QPointF(windowView->viewport()->mapToGlobal(QPoint(250, 200))), Qt::NoButton,
+                     Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(windowView->viewport(), &move);
+    QTest::mouseRelease(windowView->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(250, 200));
+    QCOMPARE(windowView->horizontalScrollBar()->value(), before + 50);
+    QVERIFY(!windowView->isFitted());
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    windowView->resetScale();
+
+    // Double-click on a fitted (not movable) image still toggles fullscreen.
+    QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTest::mouseDClick(windowView->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(100, 100));
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    // And back; this also stops the saved window state affecting later tests.
+    QTest::mouseDClick(windowView->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(100, 100));
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    window.close();
+}
+
+void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
+{
+    {
+        QSettings settings;
+        settings.remove("eogmigration");
+        settings.setValue("options/scalefactor", 25);
+        settings.setValue("options/pastactualsizeenabled", true);
+        settings.setValue("options/cursorzoom", true);
+        QStringList oldZoomIn;
+        for (const auto &sequence : QKeySequence::keyBindings(QKeySequence::ZoomIn))
+            oldZoomIn << sequence.toString();
+        if (!oldZoomIn.contains(QKeySequence(Qt::CTRL | Qt::Key_Equal).toString()))
+            oldZoomIn << QKeySequence(Qt::CTRL | Qt::Key_Equal).toString();
+        settings.setValue("shortcuts/zoomin", oldZoomIn);
+        settings.setValue("shortcuts/zoomout", QStringList{ "Z" }); // a user's own choice
+        settings.setValue("shortcuts/mirror", QStringList{ "F" });
+        settings.setValue("shortcuts/resetzoom", QStringList{ "Ctrl+0" });
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    {
+        QSettings settings;
+        QVERIFY(!settings.contains("options/scalefactor"));
+        QVERIFY(!settings.contains("options/pastactualsizeenabled"));
+        QVERIFY(settings.contains("options/cursorzoom"));
+        QVERIFY(!settings.contains("shortcuts/zoomin"));
+        QCOMPARE(settings.value("shortcuts/zoomout").toStringList(), QStringList{ "Z" });
+        QVERIFY(!settings.contains("shortcuts/mirror"));
+        QVERIFY(!settings.contains("shortcuts/resetzoom"));
+        QCOMPARE(settings.value("eogmigration").toInt(), 2);
+
+        // Runs once: a value set afterwards is left alone.
+        settings.setValue("options/scalefactor", 25);
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    QCOMPARE(QSettings().value("options/scalefactor").toInt(), 25);
+
+    // A file migrated by an earlier build (step 1) still gets the later step, and step 1 is not
+    // run again.
+    {
+        QSettings settings;
+        settings.setValue("eogmigration", 1);
+        settings.setValue("shortcuts/mirror", QStringList{ "F" });
+        settings.setValue("shortcuts/resetzoom", QStringList{ "R" }); // a user's own choice
+        settings.setValue("shortcuts/actualsize", QStringList{ "1" }); // the earlier default
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    {
+        QSettings settings;
+        QVERIFY(!settings.contains("shortcuts/mirror"));
+        QCOMPARE(settings.value("shortcuts/resetzoom").toStringList(), QStringList{ "R" });
+        QVERIFY(!settings.contains("shortcuts/actualsize"));
+        QCOMPARE(settings.value("options/scalefactor").toInt(), 25);
+        QCOMPARE(settings.value("eogmigration").toInt(), 2);
+    }
+    QSettings().remove("options/scalefactor");
+    QSettings().remove("shortcuts/zoomout");
+    QSettings().remove("shortcuts/resetzoom");
+    QSettings().remove("options/cursorzoom");
+}
+
+void ViewBehaviourTests::noDuplicateDefaultShortcuts()
+{
+    // Qt fires neither action when two share a key, so a clash would silently break both.
+    QHash<QString, QString> owner;
+    for (const auto &shortcut : qvApp->getShortcutManager().getShortcutsList()) {
+        for (const QString &key : shortcut.defaultShortcuts) {
+            QVERIFY2(!owner.contains(key),
+                     qPrintable(QString("%1 is bound to both %2 and %3")
+                                        .arg(key, owner.value(key), shortcut.name)));
+            owner.insert(key, shortcut.name);
+        }
+    }
+    auto &actions = qvApp->getActionManager();
+    QVERIFY(actions.getAction("actualsize")->shortcuts().contains(QKeySequence(Qt::Key_1)));
+    QVERIFY(actions.getAction("actualsize")
+                    ->shortcuts()
+                    .contains(QKeySequence(Qt::CTRL | Qt::Key_0)));
+    QVERIFY(actions.getAction("togglefit")->shortcuts().contains(QKeySequence(Qt::Key_F)));
+    QVERIFY(actions.getAction("mirror")->shortcuts().isEmpty());
+    QVERIFY(actions.getAction("resetzoom")->shortcuts().isEmpty());
+}
+
+// Fitted, inside the viewport with a border, and centred.
+static void verifyFittedAndCentred(QVGraphicsView *view)
+{
+    QVERIFY(view->isFitted());
+    const QRectF rect = view->viewportTransform().mapRect(view->scene()->itemsBoundingRect());
+    const QRectF viewport = view->viewport()->rect();
+    // Inside the view (it may touch the edges on its limiting side: eog's fit has no margin).
+    QVERIFY2(rect.left() >= -0.5 && rect.top() >= -0.5 && rect.right() <= viewport.right() + 1.5
+                     && rect.bottom() <= viewport.bottom() + 1.5,
+             qPrintable(QString("image %1,%2 %3x%4")
+                                .arg(rect.left())
+                                .arg(rect.top())
+                                .arg(rect.width())
+                                .arg(rect.height())));
+    QVERIFY(qAbs(rect.center().x() - viewport.center().x()) <= 1.0);
+    QVERIFY(qAbs(rect.center().y() - viewport.center().y()) <= 1.0);
+}
+
+void ViewBehaviourTests::rotatedImageStaysFitted()
+{
+    QVERIFY(load(largePath));
+    const qreal before = view->getZoomLevel();
+    view->rotateImage(90);
+    QTest::qWait(100);
+    QCOMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(3000, 4000));
+    verifyFittedAndCentred(view);
+    // Now height limits: 95% of 800 / 4000.
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(),
+                          QVZoom::fitMargin * view->viewport()->height() / 4000.0));
+    QVERIFY(view->getZoomLevel() < before);
+}
+
+void ViewBehaviourTests::mirroredAndFlippedZoomKeepsAnchor()
+{
+    QVERIFY(load(largePath));
+    // Mirror and flip, then refit, as MainWindow::mirror and flip do.
+    view->scale(-1, 1);
+    view->scale(1, -1);
+    view->resetScale();
+    view->setZoomLevel(1.0);
+    QVERIFY(view->transform().m11() < 0 && view->transform().m22() < 0);
+    const QPoint cursor(300, 250);
+    const QPointF before = view->mapToScene(cursor);
+    for (int i = 0; i < 10; i++)
+        wheel(cursor, 120);
+    const QPointF drift = view->viewportTransform().map(before) - QPointF(cursor);
+    QVERIFY2(qAbs(drift.x()) < 2.0 && qAbs(drift.y()) < 2.0,
+             qPrintable(QString("drifted %1,%2").arg(drift.x()).arg(drift.y())));
+    // Still mirrored and flipped after the smooth rescale runs.
+    QTest::qWait(150);
+    QVERIFY(view->transform().m11() < 0 && view->transform().m22() < 0);
+}
+
+void ViewBehaviourTests::animatedGifFitsAndZooms()
+{
+    QVERIFY(load(QString(QV_TEST_DATA_DIR) + "/anim.gif"));
+    QVERIFY(view->getCurrentFileDetails().isMovieLoaded);
+    QCOMPARE(view->getZoomLevel(), 1.0); // 300x200 fits: actual size
+    verifyFittedAndCentred(view);
+    // Past 3x the fit (where the expensive scaling stops) and back, with frames advancing.
+    view->setZoomLevel(4.0);
+    QTest::qWait(350);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 4.0));
+    view->setZoomLevel(1.0);
+    QTest::qWait(150);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+    const QRectF rect = view->viewportTransform().mapRect(view->scene()->itemsBoundingRect());
+    QVERIFY(qAbs(rect.width() - 300) <= 1.0);
+}
+
+void ViewBehaviourTests::svgFitsAndZooms()
+{
+    const QString svgPath = dir.filePath("shape.svg");
+    QFile svg(svgPath);
+    QVERIFY(svg.open(QIODevice::WriteOnly));
+    svg.write("<svg xmlns='http://www.w3.org/2000/svg' width='2000' height='1000'>"
+              "<rect width='2000' height='1000' fill='orange'/></svg>");
+    svg.close();
+
+    // qView renders SVGs at a size relative to the screen, so only check the fit.
+    QVERIFY(load(svgPath));
+    verifyFittedAndCentred(view);
+    view->setZoomLevel(view->getZoomLevel() * 4);
+    QTest::qWait(150);
+    view->setZoomLevel(1.0);
+    QTest::qWait(150);
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1.0));
+}
+
+void ViewBehaviourTests::fullscreenEnlargesSmallImage()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(smallPath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(windowView->getZoomLevel() > 1.5);
+    verifyFittedAndCentred(windowView);
+
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_COMPARE(windowView->getZoomLevel(), 1.0);
+    window.close();
+}
+
+// Image edges relative to the viewport: true if no gap shows on an axis the image covers.
+static bool noGaps(QVGraphicsView *view)
+{
+    const QRectF rect = view->viewportTransform().mapRect(view->scene()->itemsBoundingRect());
+    const QRectF viewport = view->viewport()->rect();
+    const bool xOk = rect.width() <= viewport.width()
+            ? qAbs(rect.center().x() - viewport.center().x()) <= 1.0
+            : rect.left() <= 0.5 && rect.right() >= viewport.right() - 0.5;
+    const bool yOk = rect.height() <= viewport.height()
+            ? qAbs(rect.center().y() - viewport.center().y()) <= 1.0
+            : rect.top() <= 0.5 && rect.bottom() >= viewport.bottom() - 0.5;
+    return xOk && yOk;
+}
+
+void ViewBehaviourTests::panningNeverLeavesGap()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QWidget *viewport = view->viewport();
+    // Left-drag far past the edge, in several moves.
+    QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(500, 400));
+    for (int i = 1; i <= 20; i++) {
+        const QPoint p(500 + i * 300, 400 + i * 300);
+        QMouseEvent move(QEvent::MouseMove, QPointF(p), QPointF(viewport->mapToGlobal(p)),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &move);
+        QVERIFY(noGaps(view));
+    }
+    QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(6500, 6400));
+    // Wheel-scroll far the other way (Ctrl + wheel scrolls vertically, Shift sideways).
+    for (int i = 0; i < 200; i++) {
+        wheel(QPoint(500, 400), -120, Qt::ControlModifier);
+        wheel(QPoint(500, 400), -120, Qt::ShiftModifier);
+    }
+    QVERIFY(noGaps(view));
+    // Middle-drag too.
+    QTest::mousePress(viewport, Qt::MiddleButton, Qt::NoModifier, QPoint(500, 400));
+    QMouseEvent move(QEvent::MouseMove, QPointF(9000, 9000),
+                     QPointF(viewport->mapToGlobal(QPoint(9000, 9000))), Qt::NoButton,
+                     Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &move);
+    QTest::mouseRelease(viewport, Qt::MiddleButton, Qt::NoModifier, QPoint(9000, 9000));
+    QVERIFY(noGaps(view));
+    QCOMPARE(view->getZoomLevel(), 1.0);
+}
+
+void ViewBehaviourTests::middleButtonIgnoredWhenNotMovable()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(!view->isImageMovable());
+    const int x = view->horizontalScrollBar()->value();
+    QTest::mousePress(view->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(300, 200));
+    QMouseEvent move(QEvent::MouseMove, QPointF(100, 100),
+                     QPointF(view->viewport()->mapToGlobal(QPoint(100, 100))), Qt::NoButton,
+                     Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(view->viewport(), &move);
+    QTest::mouseRelease(view->viewport(), Qt::MiddleButton, Qt::NoModifier, QPoint(100, 100));
+    QCOMPARE(view->horizontalScrollBar()->value(), x);
+    QVERIFY(view->isFitted());
+}
+
+void ViewBehaviourTests::wheelScrollModeLeftDragDragsOut()
+{
+    if (QGuiApplication::platformName() != "offscreen")
+        QSKIP("A drag needs a real pointer except on the offscreen platform");
+    QSettings().setValue("options/scrollzoom", 2);
+    qvApp->getSettingsManager().loadSettings();
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    QVERIFY(view->isImageMovable());
+    QStringList urls;
+    bool hasImage = true;
+    // eog never pans with a plain left drag when the wheel scrolls: the file is dragged out.
+    const bool started = dragFrom(view->viewport(), &urls, &hasImage);
+    QSettings().remove("options/scrollzoom");
+    qvApp->getSettingsManager().loadSettings();
+    QVERIFY(started);
+}
+
+void ViewBehaviourTests::toggleFitLeavesZoomAlone()
+{
+    QVERIFY(load(largePath));
+    QVERIFY(view->isFitted());
+    const qreal fit = view->getZoomLevel();
+
+    // Like eog's toggle-zoom-fit: leave fit mode without changing the zoom or position...
+    const QRectF before = imageRectInViewport();
+    view->toggleFit();
+    QVERIFY(!view->isFitted());
+    QCOMPARE(view->getZoomLevel(), fit);
+    QCOMPARE(imageRectInViewport(), before);
+
+    // ...so a resize keeps the zoom instead of refitting.
+    view->resize(800, 600);
+    QTRY_COMPARE(view->viewport()->width(), 800);
+    QCOMPARE(view->getZoomLevel(), fit);
+
+    // Toggling again fits to the new size.
+    view->toggleFit();
+    QVERIFY(view->isFitted());
+    QVERIFY(view->getZoomLevel() < fit);
+
+    // A new image is always fitted again, as eog_scroll_view_set_image does.
+    view->toggleFit();
+    QVERIFY(load(smallPath));
+    QVERIFY(view->isFitted());
+}
+
+void ViewBehaviourTests::mainWindowEogKeys()
+{
+    MainWindow window;
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // Window shortcuts fire only in the active window.
+    window.activateWindow();
+    if (!QTest::qWaitForWindowActive(&window))
+        QSKIP("The window could not be made active on this platform");
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(largePath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QVERIFY(windowView->isFitted());
+    const qreal fit = windowView->getZoomLevel();
+
+    // F leaves fit at the same zoom, and F again fits.
+    QTest::keyClick(&window, Qt::Key_F);
+    QVERIFY(!windowView->isFitted());
+    QCOMPARE(windowView->getZoomLevel(), fit);
+    QTest::keyClick(&window, Qt::Key_F);
+    QVERIFY(windowView->isFitted());
+
+    // Ctrl+0 and keypad 1 are 100%, like eog's zoom-normal keys.
+    QTest::keyClick(&window, Qt::Key_0, Qt::ControlModifier);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    windowView->resetScale();
+    QTest::keyClick(&window, Qt::Key_1, Qt::KeypadModifier);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    windowView->resetScale();
+    QTest::keyClick(&window, Qt::Key_0, Qt::ControlModifier | Qt::KeypadModifier);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+
+    // Keypad + and - step like = and -, as eog's KP_Add and KP_Subtract do.
+    QTest::keyClick(&window, Qt::Key_Plus, Qt::KeypadModifier);
+    QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.05));
+    QTest::keyClick(&window, Qt::Key_Minus, Qt::KeypadModifier);
+    QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.0));
+}
+
+void ViewBehaviourTests::dragOutMoveShowsNextFile()
+{
+    QTemporaryDir folder;
+    QTemporaryDir elsewhere;
+    QVERIFY(folder.isValid() && elsewhere.isValid());
+    const QString first = folder.filePath("a.png");
+    const QString second = folder.filePath("b.png");
+    QVERIFY(QFile::copy(smallPath, first));
+    QVERIFY(QFile::copy(smallPath, second));
+    // A third file shows a double removal (drag-out and the folder watch both acting) as a skip.
+    QVERIFY(QFile::copy(smallPath, folder.filePath("c.png")));
+
+    MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(first);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QCOMPARE(current(), first);
+
+    // A copy or link leaves the file, and the viewer, as they were.
+    windowView->dragOutFinished(first, Qt::CopyAction);
+    QTest::qWait(50);
+    QCOMPARE(current(), first);
+
+    // The drop target moved the file away: show the next one, as after deleting it in qView.
+    spy.clear();
+    QVERIFY(QFile::rename(first, elsewhere.filePath("a.png")));
+    windowView->dragOutFinished(first, Qt::MoveAction);
+    QTRY_COMPARE(current(), second);
+
+    // A target that removes the file only after reporting the move is caught a moment later.
+    QVERIFY(QFile::rename(elsewhere.filePath("a.png"), first));
+    window.openFile(first);
+    QTRY_COMPARE(current(), first);
+    windowView->dragOutFinished(first, Qt::MoveAction);
+    QCOMPARE(current(), first);
+    QVERIFY(QFile::rename(first, elsewhere.filePath("a.png")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), second, 3000);
+}
+
+// Opens `path` in `window` and waits for it to be on show.
+static bool openAndWait(MainWindow &window, QVGraphicsView *windowView, const QString &path)
+{
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(path);
+    if (spy.isEmpty() && !spy.wait(10000))
+        return false;
+    return QTest::qWaitFor([&]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath() == path;
+    });
+}
+
+void ViewBehaviourTests::folderWatchFollowsDisk()
+{
+    // eog's list store watches the folder: files that appear join the list, and a file that
+    // disappears leaves it; if it was on show, the next one is shown.
+    QTemporaryDir folder;
+    QTemporaryDir elsewhere;
+    QVERIFY(folder.isValid() && elsewhere.isValid());
+    for (const char *name : { "a.png", "b.png", "c.png", "d.png" })
+        QVERIFY(QFile::copy(smallPath, folder.filePath(name)));
+
+    MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    const auto count = [windowView]() {
+        return windowView->getCurrentFileDetails().folderFileInfoList.size();
+    };
+    QVERIFY(openAndWait(window, windowView, folder.filePath("b.png")));
+    QCOMPARE(count(), 4);
+
+    // Another file removed: the list shrinks, the image on show stays.
+    QVERIFY(QFile::remove(folder.filePath("c.png")));
+    QTRY_COMPARE(count(), 3);
+    QCOMPARE(current(), folder.filePath("b.png"));
+    QCOMPARE(windowView->getCurrentFileDetails().loadedIndexInFolder, 1);
+
+    // A file added: it joins the list.
+    QVERIFY(QFile::copy(smallPath, folder.filePath("e.png")));
+    QTRY_COMPARE(count(), 4);
+    QCOMPARE(current(), folder.filePath("b.png"));
+
+    // The file on show moved away by another program: the next one is shown, without a skip.
+    QVERIFY(QFile::rename(folder.filePath("b.png"), elsewhere.filePath("b.png")));
+    QTRY_COMPARE(current(), folder.filePath("d.png"));
+    QTRY_COMPARE(count(), 3);
+
+    // A burst of new files is one refresh of the listing.
+    QSignalSpy refreshes(windowView, &QVGraphicsView::folderListChanged);
+    for (int i = 0; i < 100; i++) {
+        QVERIFY(QFile::copy(smallPath, folder.filePath(QString("burst%1.png").arg(i))));
+        // Let the events arrive while the copy is still going, as with a real file manager.
+        if (i % 10 == 9)
+            QTest::qWait(20);
+    }
+    QTRY_COMPARE(count(), 103);
+    QTest::qWait(600);
+    QCOMPARE(refreshes.size(), 1);
+    QCOMPARE(current(), folder.filePath("d.png"));
+}
+
+void ViewBehaviourTests::folderWatchKeepsQViewOwnChanges()
+{
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    // Noise decodes slowly, so a load is still running when the folder watch reacts.
+    QImage noise(9000, 6000, QImage::Format_RGB32);
+    auto *random = QRandomGenerator::global();
+    for (int y = 0; y < noise.height(); y++)
+        random->fillRange(reinterpret_cast<quint32 *>(noise.scanLine(y)), noise.width());
+    QVERIFY(noise.save(folder.filePath("a.jpg"), "JPG", 90));
+    for (const char *name : { "b.jpg", "c.jpg", "d.jpg" })
+        QVERIFY(QFile::copy(folder.filePath("a.jpg"), folder.filePath(name)));
+
+    MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    QVERIFY(openAndWait(window, windowView, folder.filePath("b.jpg")));
+    QTest::qWait(1000); // let neighbour preloading finish
+
+    // qView's rename: the file is renamed, then the new name is opened. The viewer must end
+    // on the renamed file, not on a neighbour of the old name, even when the folder watch
+    // reacts while the renamed file is still loading.
+    const QString renamed = folder.filePath("b2.jpg");
+    QSignalSpy removals(windowView, &QVGraphicsView::currentFileRemoved);
+    QVERIFY(QFile::rename(folder.filePath("b.jpg"), renamed));
+    QTest::qWait(150);
+    window.openFile(renamed);
+    QTRY_COMPARE_WITH_TIMEOUT(current(), renamed, 10000);
+    QTest::qWait(600);
+    QCOMPARE(current(), renamed);
+    QCOMPARE(removals.size(), 0); // never closed in between
+
+    // qView's own delete shows the next file once, not the one after it.
+    window.deleteFile(true);
+    QTRY_COMPARE_WITH_TIMEOUT(current(), folder.filePath("c.jpg"), 10000);
+    QTest::qWait(600);
+    QCOMPARE(current(), folder.filePath("c.jpg"));
+    QTRY_COMPARE(windowView->getCurrentFileDetails().folderFileInfoList.size(), 3);
+}
+
+void ViewBehaviourTests::folderWatchLastFileAndFolderRemoved()
+{
+    auto *folder = new QTemporaryDir;
+    QVERIFY(folder->isValid());
+    const QString only = folder->filePath("only.png");
+    QVERIFY(QFile::copy(smallPath, only));
+
+    MainWindow window;
+    // Close even if a check fails: closeEvent untracks the menus, as in the app.
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    const auto current = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    };
+    QVERIFY(openAndWait(window, windowView, only));
+
+    // The last file leaves: the window is empty, as in eog.
+    QVERIFY(QFile::remove(only));
+    QTRY_VERIFY(current().isEmpty());
+    QVERIFY(!windowView->getCurrentFileDetails().isPixmapLoaded);
+
+    // Open a file again for the next case.
+    QVERIFY(QFile::copy(smallPath, only));
+    QVERIFY(openAndWait(window, windowView, only));
+
+    // The whole folder removed: the window is empty, and nothing fails.
+    delete folder;
+    QTRY_VERIFY(current().isEmpty());
+}
+
+void ViewBehaviourTests::folderWatchLastInListShowsNewLast()
+{
+    // eog shows the image at the removed one's position, or the new last image if the removed
+    // one was last; it does not wrap round. Checked with folder looping on and off.
+    for (const bool loop : { true, false }) {
+        QSettings().setValue("options/loopfoldersenabled", loop);
+        qvApp->getSettingsManager().loadSettings();
+        QTemporaryDir folder;
+        QTemporaryDir elsewhere;
+        QVERIFY(folder.isValid() && elsewhere.isValid());
+        for (const char *name : { "a.png", "b.png", "c.png" })
+            QVERIFY(QFile::copy(smallPath, folder.filePath(name)));
+
+        MainWindow window;
+        const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *windowView = window.findChild<QVGraphicsView *>();
+        const auto current = [windowView]() {
+            return windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+        };
+        QVERIFY(openAndWait(window, windowView, folder.filePath("c.png")));
+        QVERIFY(QFile::rename(folder.filePath("c.png"), elsewhere.filePath("c.png")));
+        QTRY_COMPARE(current(), folder.filePath("b.png"));
+        QTest::qWait(400);
+        QCOMPARE(current(), folder.filePath("b.png"));
+    }
+    QSettings().remove("options/loopfoldersenabled");
+    qvApp->getSettingsManager().loadSettings();
+}
+
+void ViewBehaviourTests::zoomSignalFollowsEveryPath()
+{
+    QVERIFY(load(largePath));
+    QSignalSpy spy(view, &QVGraphicsView::zoomLevelChanged);
+    const auto check = [&](const char *what) {
+        if (spy.isEmpty())
+            QFAIL(QByteArray("no signal after ") + what);
+        const qreal last = spy.last().first().toReal();
+        if (!qFuzzyCompare(last, view->getZoomLevel()))
+            QFAIL(QByteArray("stale level after ") + what);
+        spy.clear();
+    };
+    const QPoint centre = view->viewport()->rect().center();
+
+    wheel(centre, 120);
+    check("wheel");
+    view->zoomIn();
+    check("zoomIn");
+    view->zoomInToNextLevel();
+    check("zoomInToNextLevel");
+    view->setZoomLevel(2.0);
+    check("setZoomLevel");
+    view->toggleFit();
+    check("toggleFit");
+    view->setZoomLevel(0.5);
+    spy.clear();
+    view->resetScale();
+    check("resetScale");
+    view->originalSize();
+    check("originalSize");
+    view->resetScale();
+    spy.clear();
+    view->resize(700, 500);
+    QTRY_VERIFY(!spy.isEmpty());
+    check("resize refit");
+    view->rotateImage(90);
+    QTRY_VERIFY(!spy.isEmpty());
+    check("rotate");
+
+    // The same level again is no change.
+    view->setZoomLevel(view->getZoomLevel());
+    QVERIFY(spy.isEmpty());
+    // The smooth rescale that follows a zoom is not a zoom change.
+    view->setZoomLevel(1.5);
+    spy.clear();
+    QTest::qWait(400);
+    QVERIFY(spy.isEmpty());
+}
+
+void ViewBehaviourTests::zoomSignalOnLoadAndClose()
+{
+    QSignalSpy spy(view, &QVGraphicsView::zoomLevelChanged);
+    // A large image announces its fit level, never a passing 100% on the way.
+    QVERIFY(load(largePath));
+    QTRY_VERIFY(!spy.isEmpty());
+    for (const auto &args : spy)
+        QVERIFY(qFuzzyCompare(args.first().toReal(), view->getZoomLevel()));
+    QVERIFY(view->getZoomLevel() < 0.5);
+
+    // A new image of another size announces its level.
+    spy.clear();
+    QVERIFY(load(smallPath));
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(spy.last().first().toReal(), 1.0);
+
+    // After closing, the same level on the next image is announced again.
+    view->closeImage();
+    spy.clear();
+    QVERIFY(load(smallPath));
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(spy.last().first().toReal(), 1.0);
+}
+
+void ViewBehaviourTests::zoomBarControls()
+{
+    QVERIFY(load(largePath));
+    QVZoomBar bar(view, nullptr);
+    bar.show();
+    QLineEdit *field = bar.zoomField();
+    auto *zoomOut = bar.findChild<QToolButton *>("zoomOutButton");
+    auto *zoomIn = bar.findChild<QToolButton *>("zoomInButton");
+    QVERIFY(field && zoomOut && zoomIn);
+    QVERIFY(bar.findChild<QToolButton *>("fullscreenButton"));
+    QVERIFY(bar.findChild<QToolButton *>("gearButton"));
+
+    // The field follows the view, as eog's entry: floor (zoom * 100 + 0.5) %.
+    view->setZoomLevel(1.0);
+    QCOMPARE(field->text(), QString("100%"));
+    view->resetScale();
+    QCOMPARE(field->text(), QVZoom::formatPercent(view->getZoomLevel()));
+
+    // Typed values, as eog_zoom_entry_activate_cb.
+    view->setZoomLevel(1.0);
+    field->setFocus();
+    field->setText("150");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(view->getZoomLevel(), 1.5);
+    QCOMPARE(field->text(), QString("150%"));
+    QVERIFY(!field->hasFocus()); // focus goes back to the image
+    field->setText("200 %");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(view->getZoomLevel(), 2.0);
+    // The current value typed again still reads back formatted.
+    field->setText("200");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(field->text(), QString("200%"));
+    // Anything else, Escape, or leaving the field puts the current value back.
+    field->setText("abc");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(field->text(), QString("200%"));
+    QCOMPARE(view->getZoomLevel(), 2.0);
+    field->setFocus();
+    field->setText("37");
+    QTest::keyClick(field, Qt::Key_Escape);
+    QCOMPARE(field->text(), QString("200%"));
+    QCOMPARE(view->getZoomLevel(), 2.0);
+
+    // - and + are eog's win.zoom-out / win.zoom-in: the preferred-level jumps.
+    view->setZoomLevel(1.0);
+    zoomIn->click();
+    QCOMPARE(view->getZoomLevel(), 1 / 0.75);
+    zoomOut->click();
+    zoomOut->click();
+    QCOMPARE(view->getZoomLevel(), 1 / 1.5);
+    QCOMPARE(zoomIn->toolTip(), QString("Enlarge the image"));
+    QCOMPARE(zoomOut->toolTip(), QString("Shrink the image"));
+    QCOMPARE(bar.findChild<QToolButton *>("fullscreenButton")->toolTip(),
+             QString("Show the current image in fullscreen mode"));
+
+    // The ▾ menu: Best fit, then eog's zoom_levels.
+    QMenu *menu = bar.zoomMenu();
+    QStringList labels;
+    for (QAction *action : menu->actions())
+        if (!action->isSeparator())
+            labels << action->text().remove('&');
+    QCOMPARE(labels,
+             QStringList({ "Best fit", "33%", "50%", "100%", "133%", "200%", "500%", "1000%",
+                           "1500%", "2000%" }));
+    QAction *bestFit = menu->actions().first();
+    QVERIFY(bestFit->isCheckable());
+    emit menu->aboutToShow();
+    QVERIFY(!bestFit->isChecked());
+    for (QAction *action : menu->actions())
+        if (action->text() == "200%")
+            action->trigger();
+    QCOMPARE(view->getZoomLevel(), 2.0);
+    bestFit->trigger();
+    QVERIFY(view->isFitted());
+    emit menu->aboutToShow();
+    QVERIFY(bestFit->isChecked());
+
+    // The ⋮ menu, in eog's gear-menu order with the actions qView has.
+    QStringList keys;
+    for (QAction *action : bar.gearMenu()->actions()) {
+        if (action->isSeparator())
+            continue;
+        keys << (action->menu() ? action->menu()->menuAction()->data().toString()
+                                : action->data().toStringList().value(0));
+    }
+    QCOMPARE(keys,
+             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "options", "about" }));
+
+    // Nothing in the bar takes focus except the field, on click.
+    for (QToolButton *button : bar.findChildren<QToolButton *>()) {
+        QCOMPARE(button->focusPolicy(), Qt::NoFocus);
+        QVERIFY(!button->icon().isNull() || !button->text().isEmpty());
+    }
+    QCOMPARE(field->focusPolicy(), Qt::ClickFocus);
+    // The ▾ that opens the level menu is drawn even without an icon theme.
+    auto *dropAction = field->findChild<QAction *>("zoomMenuAction");
+    QVERIFY(dropAction && !dropAction->icon().isNull());
+    // The ⋮ button draws no menu arrow (eog's has none).
+    QCOMPARE(bar.findChild<QToolButton *>("gearButton")->menu(), nullptr);
+    QVERIFY(!bar.isMovable());
+    QVERIFY(!bar.isFloatable());
+    QVERIFY(!bar.toggleViewAction()->isVisible());
+}
+
+void ViewBehaviourTests::zoomBarWithoutImage()
+{
+    view->closeImage();
+    QVZoomBar bar(view, nullptr);
+    QVERIFY(!bar.zoomField()->isEnabled());
+    QVERIFY(!bar.findChild<QToolButton *>("zoomInButton")->isEnabled());
+    QVERIFY(!bar.findChild<QToolButton *>("zoomOutButton")->isEnabled());
+    // Triggering the menu entries with nothing loaded does nothing harmful.
+    for (QAction *action : bar.zoomMenu()->actions())
+        action->trigger();
+    QVERIFY(load(smallPath));
+    QVERIFY(bar.zoomField()->isEnabled());
+    QCOMPARE(bar.zoomField()->text(), QString("100%"));
+    view->closeImage();
+    QVERIFY(!bar.zoomField()->isEnabled());
+    QVERIFY(bar.zoomField()->text().isEmpty());
+}
+
+void ViewBehaviourTests::zoomBarLimitsLikeEog()
+{
+    // eog's view_zoom_changed_cb: zoom in is off at the maximum, zoom out at the minimum.
+    QVERIFY(load(smallPath));
+    QVZoomBar bar(view, nullptr);
+    auto *zoomIn = bar.findChild<QToolButton *>("zoomInButton");
+    auto *zoomOut = bar.findChild<QToolButton *>("zoomOutButton");
+    view->setZoomLevel(QVZoom::maxZoom);
+    QVERIFY(!zoomIn->isEnabled());
+    QVERIFY(zoomOut->isEnabled());
+    view->setZoomLevel(0.001); // clamped to the image's minimum
+    QVERIFY(zoomIn->isEnabled());
+    QVERIFY(!zoomOut->isEnabled());
+    view->setZoomLevel(1.0);
+    QVERIFY(zoomIn->isEnabled() && zoomOut->isEnabled());
+    QVERIFY(bar.zoomField()->isEnabled());
+}
+
+// A main window, shown and active, with `path` open. Returns nullptr if the platform cannot
+// make the window active (shortcuts then cannot fire).
+static QVGraphicsView *openInActiveWindow(MainWindow &window, const QString &path)
+{
+    window.show();
+    if (!QTest::qWaitForWindowExposed(&window))
+        return nullptr;
+    window.activateWindow();
+    if (!QTest::qWaitForWindowActive(&window))
+        return nullptr;
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(path);
+    if (spy.isEmpty() && !spy.wait(10000))
+        return nullptr;
+    return windowView;
+}
+
+void ViewBehaviourTests::mainWindowZoomBar()
+{
+    MainWindow window;
+    // On the stack here, and closed mid-test: don't let close delete it.
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    auto *bar = window.findChild<QVZoomBar *>();
+    QVERIFY(bar);
+    QCOMPARE(window.toolBarArea(bar), Qt::TopToolBarArea);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(bar->isVisible());
+
+    // With nothing open the ⋮ entries that need an image are off; after a load they are on.
+    const auto entry = [bar](const QString &key) -> QAction * {
+        for (QAction *action : bar->gearMenu()->actions()) {
+            const QString actionKey = action->menu()
+                    ? action->menu()->menuAction()->data().toString()
+                    : action->data().toStringList().value(0);
+            if (actionKey == key)
+                return action;
+        }
+        return nullptr;
+    };
+    window.disableActions();
+    QVERIFY(!entry("showfileinfo")->isEnabled());
+    QVERIFY(!entry("openwith")->isEnabled());
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(largePath);
+    QVERIFY(!spy.isEmpty() || spy.wait(10000));
+    QTRY_VERIFY(entry("showfileinfo")->isEnabled());
+    QVERIFY(entry("openwith")->isEnabled());
+
+    // The ⋮ menu's Open With is filled in for this window like its other Open With menus.
+    QMenu *gearOpenWith = entry("openwith")->menu();
+    QMenu *otherOpenWith = nullptr;
+    for (QMenu *menu : qvApp->getActionManager().getAllClonesOfMenu("openwith", &window))
+        if (menu != gearOpenWith)
+            otherOpenWith = menu;
+    QVERIFY(gearOpenWith && otherOpenWith);
+    const auto entries = [](QMenu *menu) {
+        QStringList list;
+        for (QAction *action : menu->actions())
+            list << action->text() + (action->isVisible() ? "" : " (hidden)");
+        return list;
+    };
+    // Filled in off the main thread; main() installs a known image viewer to wait for.
+    QTRY_VERIFY_WITH_TIMEOUT(entries(otherOpenWith).contains(fakeViewerName), 10000);
+    QTRY_COMPARE(entries(gearOpenWith), entries(otherOpenWith));
+    QCOMPARE(bar->zoomField()->text(), QVZoom::formatPercent(windowView->getZoomLevel()));
+
+    // Choosing an entry acts on this window.
+    entry("showfileinfo")->trigger();
+    QTRY_VERIFY(window.findChild<QVInfoDialog *>()->isVisible());
+    window.findChild<QVInfoDialog *>()->close();
+
+    // The ▾ list acts on this window's image.
+    for (QAction *action : bar->zoomMenu()->actions())
+        if (action->text() == "50%")
+            action->trigger();
+    QCOMPARE(windowView->getZoomLevel(), 0.5);
+    QCOMPARE(bar->zoomField()->text(), QString("50%"));
+
+    // No menu offers to hide the bar.
+    QVERIFY(window.createPopupMenu() == nullptr);
+    QCOMPARE(bar->contextMenuPolicy(), Qt::PreventContextMenu);
+
+    // Fullscreen hides the bar; leaving shows it again.
+    bar->findChild<QToolButton *>("fullscreenButton")->click();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(!bar->isVisible());
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(bar->isVisible());
+
+    // A second window's bar keeps working after the first closes.
+    auto *second = new MainWindow;
+    second->show();
+    QVERIFY(QTest::qWaitForWindowExposed(second));
+    QSignalSpy secondSpy(second->findChild<QVGraphicsView *>(), &QVGraphicsView::fileChanged);
+    second->openFile(smallPath);
+    QVERIFY(!secondSpy.isEmpty() || secondSpy.wait(10000));
+    window.close();
+    QTest::qWait(50);
+    auto *secondBar = second->findChild<QVZoomBar *>();
+    QAction *info = nullptr;
+    for (QAction *action : secondBar->gearMenu()->actions())
+        if (action->data().toStringList().value(0) == "showfileinfo")
+            info = action;
+    QVERIFY(info && info->isEnabled());
+    info->trigger();
+    QTRY_VERIFY(second->findChild<QVInfoDialog *>()->isVisible());
+    second->close();
+}
+
+void ViewBehaviourTests::mainWindowZoomBarKeys()
+{
+    MainWindow window;
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, largePath);
+    if (!windowView)
+        QSKIP("The window could not be made active on this platform");
+    auto *bar = window.findChild<QVZoomBar *>();
+    QLineEdit *field = bar->zoomField();
+
+    // The window's own keys still work with the bar there (no clash with the ⋮ clones).
+    QTest::keyClick(&window, Qt::Key_I);
+    QTRY_VERIFY(window.findChild<QVInfoDialog *>()->isVisible());
+    window.findChild<QVInfoDialog *>()->close();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+
+    // Click the field: it takes focus. Type a zoom, Enter: applied, focus back, F works.
+    QTest::mouseClick(field, Qt::LeftButton);
+    QTRY_VERIFY(field->hasFocus());
+    field->selectAll();
+    QTest::keyClicks(field, "150");
+    QTest::keyClick(field, Qt::Key_Return);
+    QCOMPARE(windowView->getZoomLevel(), 1.5);
+    QVERIFY(!field->hasFocus());
+    QVERIFY(!windowView->isFitted());
+    QTest::keyClick(&window, Qt::Key_F); // F reaches the window: the image is fitted
+    QVERIFY(windowView->isFitted());
+
+    // While typing, Escape and the arrow keys belong to the field, not the window.
+    const qreal before = windowView->getZoomLevel();
+    const QString beforeFile = windowView->getCurrentFileDetails().fileInfo.absoluteFilePath();
+    QTest::mouseClick(field, Qt::LeftButton);
+    QTRY_VERIFY(field->hasFocus());
+    field->selectAll();
+    QTest::keyClicks(field, "37");
+    const QSize beforeSize = windowView->getCurrentFileDetails().loadedPixmapSize;
+    for (const Qt::Key key : { Qt::Key_Up, Qt::Key_Left, Qt::Key_Right, Qt::Key_Down })
+        QTest::keyClick(QApplication::focusWidget(), key);
+    QTest::qWait(300);
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.absoluteFilePath(), beforeFile);
+    // Up and Down rotate in qView: a rotated 4000 x 3000 image would be 3000 x 4000.
+    QCOMPARE(windowView->getCurrentFileDetails().loadedPixmapSize, beforeSize);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    QVERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QCOMPARE(field->text(), QVZoom::formatPercent(before));
+    QCOMPARE(windowView->getZoomLevel(), before);
+    QVERIFY(!field->hasFocus());
+
+    // Clicking the image leaves the field and puts the value back.
+    QTest::mouseClick(field, Qt::LeftButton);
+    QTRY_VERIFY(field->hasFocus());
+    field->selectAll();
+    QTest::keyClicks(field, "37");
+    windowView->setFocus(Qt::MouseFocusReason);
+    QTRY_COMPARE(field->text(), QVZoom::formatPercent(before));
+}
+
+void ViewBehaviourTests::zoomBarWindowControls()
+{
+    // The system title bar is off by default: the bar carries the title and window buttons.
+    QCOMPARE(qvApp->getSettingsManager().getBool(SettingsManager::Setting::SystemTitleBar), false);
+
+    QVZoomBar bar(view, nullptr);
+    QVERIFY(!bar.hasWindowControls());
+    auto *close = bar.findChild<QToolButton *>("closeButton");
+    QVERIFY(!close || close->isHidden());
+
+    bar.setWindowControls(true);
+    QVERIFY(bar.hasWindowControls());
+    const QString title = QString(300, 'x') + ".png";
+    bar.setTitle(title);
+    const int minimumWidth = bar.controlsMinimumWidth();
+    bar.setTitle("a.png");
+    QCOMPARE(bar.controlsMinimumWidth(), minimumWidth);
+    bar.setTitle(title);
+    bar.resize(minimumWidth, bar.sizeHint().height());
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+    // Left to right, as eog's header bar with the window buttons at the end.
+    QList<QWidget *> shown;
+    for (QWidget *child : bar.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        if (child->isVisible() && child->objectName() != "qt_toolbar_ext_button")
+            shown.append(child);
+    std::sort(shown.begin(), shown.end(), [](QWidget *a, QWidget *b) { return a->x() < b->x(); });
+    QStringList names;
+    for (QWidget *child : shown)
+        names << (QString(child->metaObject()->className()) == "QToolBarSeparator"
+                          ? QString("separator")
+                          : child->objectName());
+    QCOMPARE(names,
+             QStringList({ "zoomOutButton", "zoomField", "zoomInButton", "titleLabel",
+                           "fullscreenButton", "gearButton", "separator", "minimizeButton",
+                           "maximizeButton", "closeButton" }));
+
+    // At the minimum width the title shortens and every control stays in the bar.
+    QLabel *label = bar.titleLabel();
+    QVERIFY(label);
+    QCOMPARE(label->objectName(), QString("titleLabel"));
+    QTRY_VERIFY(label->text().endsWith(QString::fromUtf8("…")));
+    QCOMPARE(label->toolTip(), title);
+    for (QWidget *child : shown)
+        if (child != label)
+            QVERIFY2(bar.rect().contains(child->geometry()), qPrintable(child->objectName()));
+    // The title keeps its 60 px.
+    QVERIFY2(label->width() >= 60, qPrintable(QString::number(label->width())));
+    QCOMPARE(label->font().weight(), bar.font().weight());
+    QVERIFY(label->testAttribute(Qt::WA_TransparentForMouseEvents));
+    bar.setTitle("a.png");
+    QTRY_COMPARE(label->text(), QString("a.png"));
+
+    auto *maximize = bar.findChild<QToolButton *>("maximizeButton");
+    bar.setMaximizedLook(true);
+    QCOMPARE(maximize->toolTip(), QString("Restore"));
+    bar.setMaximizedLook(false);
+    QCOMPARE(maximize->toolTip(), QString("Maximize"));
+
+    QSignalSpy minimizeSpy(&bar, &QVZoomBar::minimizeRequested);
+    QSignalSpy maximizeSpy(&bar, &QVZoomBar::maximizeToggleRequested);
+    QSignalSpy closeSpy(&bar, &QVZoomBar::closeRequested);
+    QTest::mouseClick(bar.findChild<QToolButton *>("minimizeButton"), Qt::LeftButton);
+    QTest::mouseClick(maximize, Qt::LeftButton);
+    QTest::mouseClick(bar.findChild<QToolButton *>("closeButton"), Qt::LeftButton);
+    QCOMPARE(minimizeSpy.count(), 1);
+    QCOMPARE(maximizeSpy.count(), 1);
+    QCOMPARE(closeSpy.count(), 1);
+
+    bar.setWindowControls(false);
+    // QToolBar hides an action's widget at its next layout.
+    QTRY_VERIFY(bar.findChild<QToolButton *>("closeButton")->isHidden());
+    QTRY_VERIFY(label->isHidden());
+}
+
+void ViewBehaviourTests::windowFrameEdges()
+{
+    // 5 px grips along the edges; within 16 px of a corner they resize both ways.
+    const QSize size(800, 600);
+    const auto edges = [&size](int x, int y) { return QVWindowFrame::edgesAt(size, QPoint(x, y)); };
+    QCOMPARE(edges(0, 300), Qt::Edges(Qt::LeftEdge));
+    QCOMPARE(edges(799, 300), Qt::Edges(Qt::RightEdge));
+    QCOMPARE(edges(400, 0), Qt::Edges(Qt::TopEdge));
+    QCOMPARE(edges(400, 599), Qt::Edges(Qt::BottomEdge));
+    QCOMPARE(edges(2, 2), Qt::TopEdge | Qt::LeftEdge);
+    QCOMPARE(edges(15, 2), Qt::TopEdge | Qt::LeftEdge);
+    QCOMPARE(edges(16, 2), Qt::Edges(Qt::TopEdge));
+    QCOMPARE(edges(797, 10), Qt::TopEdge | Qt::RightEdge);
+    QCOMPARE(edges(2, 590), Qt::BottomEdge | Qt::LeftEdge);
+    QCOMPARE(edges(5, 300), Qt::Edges());
+    QCOMPARE(edges(400, 300), Qt::Edges());
+    QCOMPARE(edges(-1, 300), Qt::Edges());
+    QCOMPARE(edges(800, 300), Qt::Edges());
+}
+
+void ViewBehaviourTests::windowFrameLayout()
+{
+    auto *window = new MainWindow;
+    window->resize(800, 600);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(window->windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVZoomBar *bar = window->zoomBar();
+    QVERIFY(bar->hasWindowControls());
+    window->setWindowTitle("title test");
+    QTRY_COMPARE(bar->titleLabel()->text(), QString("title test"));
+
+    // The grips lie on the edges, above everything else.
+    const QRect r = window->rect();
+    const auto grip = [window](const char *name) { return window->findChild<QWidget *>(name); };
+    QVERIFY(grip("gripTop") && grip("gripBottom") && grip("gripLeft") && grip("gripRight"));
+    QCOMPARE(grip("gripTop")->geometry(), QRect(0, 0, r.width(), QVWindowFrame::gripSize));
+    QCOMPARE(grip("gripBottom")->geometry(),
+             QRect(0, r.height() - QVWindowFrame::gripSize, r.width(), QVWindowFrame::gripSize));
+    QCOMPARE(grip("gripLeft")->geometry(), QRect(0, 0, QVWindowFrame::gripSize, r.height()));
+    QCOMPARE(grip("gripRight")->geometry(),
+             QRect(r.width() - QVWindowFrame::gripSize, 0, QVWindowFrame::gripSize, r.height()));
+    QCOMPARE(window->childAt(400, 1), grip("gripTop"));
+    // Hover (QTest::mouseMove doesn't reach a hovered child on every platform plugin).
+    const auto hover = [](QWidget *widget, const QPoint &pos) {
+        QMouseEvent move(QEvent::MouseMove, pos, widget->mapToGlobal(pos), Qt::NoButton,
+                         Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(widget, &move);
+        return widget->cursor().shape();
+    };
+    QCOMPARE(hover(grip("gripTop"), QPoint(400, 2)), Qt::SizeVerCursor);
+    QCOMPARE(hover(grip("gripLeft"), QPoint(2, 300)), Qt::SizeHorCursor);
+    QCOMPARE(hover(grip("gripTop"), QPoint(2, 2)), Qt::SizeFDiagCursor);
+    QCOMPARE(hover(grip("gripRight"), QPoint(2, 590)), Qt::SizeFDiagCursor);
+    QCOMPARE(hover(grip("gripBottom"), QPoint(2, 2)), Qt::SizeBDiagCursor);
+
+    // A 1 px outline on the window's edge pixels only.
+    QWidget *outline = window->findChild<QWidget *>("frameOutline");
+    QVERIFY(outline && outline->isVisible());
+    QCOMPARE(outline->geometry(), r);
+    QCOMPARE(outline->mask(), QRegion(r).subtracted(QRegion(r.adjusted(1, 1, -1, -1))));
+    QVERIFY(outline->testAttribute(Qt::WA_TransparentForMouseEvents));
+
+    // Never narrower than the bar's controls.
+    QCOMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
+    window->resize(100, 400);
+    QVERIFY(window->width() >= window->minimumWidth());
+    // It follows the bar when its controls grow (a larger font, another style).
+    const int before = window->minimumWidth();
+    QFont larger = bar->font();
+    larger.setPointSizeF(larger.pointSizeF() * 2);
+    bar->setFont(larger);
+    QTRY_VERIFY(window->minimumWidth() > before);
+    QTRY_COMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
+    bar->setFont(QFont());
+    QTRY_COMPARE(window->minimumWidth(), bar->controlsMinimumWidth());
+
+    // A shortened title shows the whole of it on hover (the label lets the mouse through).
+    const QString longTitle = QString(300, 'y') + ".png";
+    window->setWindowTitle(longTitle);
+    QTRY_VERIFY(bar->titleLabel()->text().endsWith(QString::fromUtf8("…")));
+    const QPoint titleInWindow =
+            bar->titleLabel()->mapTo(window, bar->titleLabel()->rect().center());
+    QWidget *under = window->childAt(titleInWindow);
+    QVERIFY(under);
+    const QPoint underPos = under->mapFrom(window, titleInWindow);
+    QHelpEvent help(QEvent::ToolTip, underPos, under->mapToGlobal(underPos));
+    QApplication::sendEvent(under, &help);
+    QTRY_COMPARE(QToolTip::text(), longTitle);
+    QToolTip::hideText();
+
+    // Mouse on the bar's empty space (the title): double-click maximises and restores; a
+    // right-click and a drag don't crash or change the state (offscreen has no system move).
+    window->resize(800, 600);
+    const QPoint titlePos = bar->titleLabel()->geometry().center();
+    QTest::mouseDClick(bar, Qt::LeftButton, Qt::NoModifier, titlePos);
+    QTRY_VERIFY(window->isMaximized());
+    QTest::mouseDClick(bar, Qt::LeftButton, Qt::NoModifier, titlePos);
+    QTRY_VERIFY(!window->isMaximized());
+    QTest::mouseClick(bar, Qt::RightButton, Qt::NoModifier, titlePos);
+    QTest::mousePress(bar, Qt::LeftButton, Qt::NoModifier, titlePos);
+    QTest::mouseMove(bar, titlePos + QPoint(QApplication::startDragDistance() + 5, 0));
+    QTest::mouseRelease(bar, Qt::LeftButton, Qt::NoModifier,
+                        titlePos + QPoint(QApplication::startDragDistance() + 5, 0));
+    QVERIFY(!window->isMaximized());
+
+    // Disabled controls (no image loaded) must not maximise the window either: a disabled
+    // field passes its clicks on to the bar. Through the window, as real input arrives.
+    for (const char *name : { "zoomInButton", "zoomField" }) {
+        auto *control = bar->findChild<QWidget *>(name);
+        QVERIFY(control && !control->isEnabled());
+        const QPoint pos = control->mapTo(window, control->rect().center());
+        QTest::mouseDClick(window->windowHandle(), Qt::LeftButton, Qt::NoModifier, pos);
+        QTest::qWait(50);
+        QVERIFY2(!window->isMaximized(), name);
+        // Nor reach the window, where a double-click toggles fullscreen.
+        QVERIFY2(!window->isFullScreen(), name);
+    }
+    window->close();
+}
+
+void ViewBehaviourTests::windowFrameStates()
+{
+    auto *window = new MainWindow;
+    window->resize(800, 600);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const QStringList frameParts = { "gripTop", "gripBottom", "gripLeft", "gripRight",
+                                     "frameOutline" };
+    const auto partsVisible = [window, frameParts](bool visible) {
+        for (const QString &name : frameParts)
+            if (window->findChild<QWidget *>(name)->isVisible() != visible)
+                return false;
+        return true;
+    };
+    auto *maximize = window->zoomBar()->findChild<QToolButton *>("maximizeButton");
+    QVERIFY(partsVisible(true));
+
+    window->showMaximized();
+    QTRY_VERIFY(partsVisible(false));
+    QCOMPARE(maximize->toolTip(), QString("Restore"));
+    window->showNormal();
+    QTRY_VERIFY(partsVisible(true));
+    QCOMPARE(maximize->toolTip(), QString("Maximize"));
+
+    window->toggleFullScreen();
+    QTRY_VERIFY(partsVisible(false));
+    QTRY_VERIFY(window->zoomBar()->isHidden());
+    window->toggleFullScreen();
+    QTRY_VERIFY(partsVisible(true));
+    QTRY_VERIFY(!window->zoomBar()->isHidden());
+    window->close();
+}
+
+void ViewBehaviourTests::windowFrameSetting()
+{
+    QSettings settings;
+    settings.setValue("options/systemtitlebar", true);
+    qvApp->getSettingsManager().loadSettings();
+
+    auto *window = new MainWindow;
+    QVERIFY(!window->windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(!window->findChild<QVWindowFrame *>());
+    QVERIFY(!window->zoomBar()->hasWindowControls());
+    window->close();
+
+    // A window from "New Window" follows the setting too.
+    const auto before = QApplication::topLevelWidgets();
+    ActionManager::actionTriggered(qvApp->getActionManager().getAction("newwindow"));
+    MainWindow *created = nullptr;
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+        auto *w = qobject_cast<MainWindow *>(widget);
+        if (w && !before.contains(w))
+            created = w;
+    }
+    QVERIFY(created);
+    QVERIFY(!created->windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(!created->zoomBar()->hasWindowControls());
+    created->close();
+
+    settings.setValue("options/systemtitlebar", false);
+    qvApp->getSettingsManager().loadSettings();
+}
+
+void ViewBehaviourTests::windowShadowSource()
+{
+    // The shadow KWin draws round the window: black, fading from alpha 110 at the window's edge
+    // to nothing 24 px out (alpha = 110 * f², f = 1 - distance / 24); the centre pixel stands
+    // for the window.
+    const QImage image = QVWindowPlatform::shadowSource();
+    QCOMPARE(image.size(), QSize(49, 49));
+    QCOMPARE(image.format(), QImage::Format_ARGB32_Premultiplied);
+    QCOMPARE(qAlpha(image.pixel(24, 24)), 110);
+    QCOMPARE(qAlpha(image.pixel(23, 24)), qRound(110 * (23 / 24.0) * (23 / 24.0)));
+    QCOMPARE(qAlpha(image.pixel(23, 24)), 101);
+    QCOMPARE(qAlpha(image.pixel(24, 0)), 0);
+    QCOMPARE(qAlpha(image.pixel(0, 0)), 0);
+    const qreal f = 1 - std::hypot(10.0, 10.0) / 24;
+    QCOMPARE(qAlpha(image.pixel(14, 34)), qRound(110 * f * f));
+    for (const QPoint &p : { QPoint(24, 24), QPoint(23, 24), QPoint(14, 34) })
+        QCOMPARE(image.pixel(p) & 0xffffff, 0u);
+}
+
+namespace {
+// Records the window's size when it is first shown.
+class FirstShowRecorder : public QObject
+{
+public:
+    QSize size;
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Show && size.isEmpty())
+            size = static_cast<QWidget *>(watched)->size();
+        return false;
+    }
+};
+
+QList<QVWelcomeDialog *> visibleWelcomeDialogs()
+{
+    QList<QVWelcomeDialog *> dialogs;
+    const auto widgets = QApplication::topLevelWidgets();
+    for (QWidget *widget : widgets) {
+        auto *dialog = qobject_cast<QVWelcomeDialog *>(widget);
+        if (dialog && dialog->isVisible())
+            dialogs.append(dialog);
+    }
+    return dialogs;
+}
+} // namespace
+
+void ViewBehaviourTests::newWindowFirstShowSize_data()
+{
+    QTest::addColumn<bool>("menuBar");
+    QTest::addColumn<bool>("systemTitleBar");
+    QTest::newRow("one bar") << false << false;
+    QTest::newRow("one bar, menu bar on") << true << false;
+    QTest::newRow("system title bar") << false << true;
+}
+
+void ViewBehaviourTests::newWindowFirstShowSize()
+{
+    // A window opened for an image appears already at eog's size (KWin reasserts the size a
+    // window first had, so showing at 640 x 480 and resizing after the load can snap back).
+    QFETCH(bool, menuBar);
+    QFETCH(bool, systemTitleBar);
+    QSettings settings;
+    settings.setValue("options/menubarenabled", menuBar);
+    settings.setValue("options/systemtitlebar", systemTitleBar);
+    qvApp->getSettingsManager().loadSettings();
+    QString mediumPath = dir.filePath("medium.png");
+    QImage medium(600, 400, QImage::Format_RGB32);
+    medium.fill(Qt::white);
+    QVERIFY(medium.save(mediumPath));
+
+    auto *w = QVApplication::newWindow(false);
+    QVERIFY(!w->isVisible());
+    FirstShowRecorder recorder;
+    w->installEventFilter(&recorder);
+    QVApplication::openFile(w, mediumPath, true);
+    QTRY_VERIFY_WITH_TIMEOUT(w->isVisible(), 10000);
+    QVERIFY(QTest::qWaitForWindowExposed(w));
+    auto *windowView = w->findChild<QVGraphicsView *>();
+    QVERIFY(windowView);
+    QCOMPARE(recorder.size, w->size());
+    // At 100% with eog's slack when that fits in 85% of the screen (Qt 5's offscreen screen
+    // is 800 x 600: then the image is scaled to fit).
+    const QSize needed = w->size() - windowView->viewport()->size() + QSize(652, 454);
+    const QSize screen = w->screen()->size();
+    if (needed.width() <= screen.width() * 0.85 && needed.height() <= screen.height() * 0.85) {
+        QCOMPARE(windowView->viewport()->size(), QSize(652, 454));
+        QCOMPARE(windowView->getZoomLevel(), 1.0);
+    } else {
+        QVERIFY(windowView->getZoomLevel() <= 1.0);
+        QVERIFY(!windowView->isImageMovable());
+    }
+    QVERIFY(w->screen()->availableGeometry().contains(w->geometry()));
+
+    w->removeEventFilter(&recorder);
+    settings.setValue("options/menubarenabled", false);
+    settings.setValue("options/systemtitlebar", false);
+    qvApp->getSettingsManager().loadSettings();
+    w->close();
+}
+
+void ViewBehaviourTests::newWindowShowsAfterFailedLoad_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::newRow("missing file") << dir.filePath("does-not-exist.png");
+    QTest::newRow("empty folder") << QDir(dir.path()).filePath("empty");
+    QTest::newRow("broken png") << dir.filePath("broken.png");
+}
+
+void ViewBehaviourTests::newWindowShowsAfterFailedLoad()
+{
+    QVERIFY(QDir(dir.path()).mkpath("empty"));
+    QFile broken(dir.filePath("broken.png"));
+    QVERIFY(broken.open(QIODevice::WriteOnly));
+    broken.write("not a png");
+    broken.close();
+
+    QFETCH(QString, path);
+    auto *w = QVApplication::newWindow(false);
+    QVERIFY(!w->isVisible());
+    QVApplication::openFile(w, path, true);
+    QTRY_VERIFY_WITH_TIMEOUT(w->isVisible(), 10000);
+    w->close();
+}
+
+void ViewBehaviourTests::newWindowWelcomeDialog()
+{
+    // On first launch the welcome dialog comes with the window, not before it.
+    for (QVWelcomeDialog *dialog : visibleWelcomeDialogs())
+        dialog->close();
+    QTRY_VERIFY(visibleWelcomeDialogs().isEmpty());
+    QSettings settings;
+    settings.remove("firstlaunch");
+
+    auto *w = QVApplication::newWindow(false);
+    QVApplication::openFile(w, largePath, true);
+    QElapsedTimer waited;
+    waited.start();
+    while (!w->isVisible() && waited.elapsed() < 10000) {
+        QVERIFY(visibleWelcomeDialogs().isEmpty());
+        QTest::qWait(5);
+    }
+    QVERIFY(w->isVisible());
+    QTRY_COMPARE(visibleWelcomeDialogs().size(), 1);
+    visibleWelcomeDialogs().constFirst()->close();
+    QTRY_VERIFY(visibleWelcomeDialogs().isEmpty());
+    QVERIFY(w->isVisible());
+
+    settings.setValue("firstlaunch", true);
+    w->close();
+}
+
+int main(int argc, char *argv[])
+{
+    // Fresh settings for every run, so saved user or test state (window state, options)
+    // cannot change the results.
+    QTemporaryDir configDir;
+    qputenv("XDG_CONFIG_HOME", configDir.path().toLocal8Bit());
+    // One known PNG viewer for the Open With menus, whatever apps this machine has.
+    QTemporaryDir dataDir;
+    QDir(dataDir.path()).mkpath("applications");
+    QFile viewer(dataDir.filePath("applications/qeog-test-viewer.desktop"));
+    if (!viewer.open(QIODevice::WriteOnly))
+        return 1;
+    viewer.write("[Desktop Entry]\nType=Application\nName=" + fakeViewerName.toUtf8()
+                 + "\nExec=true %f\nMimeType=image/png;\n");
+    viewer.close();
+    qputenv("XDG_DATA_HOME", dataDir.path().toLocal8Bit());
+    QVApplication app(argc, argv);
+    ViewBehaviourTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+#include "tst_viewbehaviour.moc"
