@@ -306,12 +306,17 @@ void QVGraphicsView::wheelEvent(QWheelEvent *event)
     }
 #endif
 
+    // Like eog, Shift + wheel always scrolls sideways.
+    if (event->modifiers().testFlag(Qt::ShiftModifier))
+        dontZoom = true;
+
     if (dontZoom) {
         const qreal scrollDivisor = 2.0; // To make scrolling less sensitive
         qreal scrollX = event->angleDelta().x() * (isRightToLeft() ? 1 : -1) / scrollDivisor;
         qreal scrollY = event->angleDelta().y() * -1 / scrollDivisor;
 
-        if (event->modifiers() & Qt::ShiftModifier)
+        // Some platforms already turn Shift + wheel into a horizontal delta.
+        if ((event->modifiers() & Qt::ShiftModifier) && event->angleDelta().x() == 0)
             std::swap(scrollX, scrollY);
 
         QPointF targetScrollDelta = QPointF(scrollX, scrollY) - lastScrollRoundingError;
@@ -411,6 +416,16 @@ void QVGraphicsView::zoomOut(const QPoint &pos)
     const qreal multiplier = 1.0 + qvGetSettingInt(ScaleFactor) / 100.0;
     const qreal current = getZoomLevel();
     zoom(QVZoom::steppedZoom(current, -1, multiplier) / current, pos);
+}
+
+void QVGraphicsView::zoomInToNextLevel()
+{
+    setZoomLevel(QVZoom::nextPreferredLevel(getZoomLevel()));
+}
+
+void QVGraphicsView::zoomOutToPreviousLevel()
+{
+    setZoomLevel(QVZoom::previousPreferredLevel(getZoomLevel()));
 }
 
 qreal QVGraphicsView::getZoomLevel() const

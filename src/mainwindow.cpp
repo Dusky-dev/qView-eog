@@ -993,6 +993,16 @@ void MainWindow::zoomOut()
     graphicsView->zoomOut();
 }
 
+void MainWindow::zoomInToNextLevel()
+{
+    graphicsView->zoomInToNextLevel();
+}
+
+void MainWindow::zoomOutToPreviousLevel()
+{
+    graphicsView->zoomOutToPreviousLevel();
+}
+
 void MainWindow::resetZoom()
 {
     graphicsView->resetScale();

@@ -30,6 +30,10 @@ private slots:
     void zoomedImageKeepsZoomOnResize();
     void movableOnlyWhenLargerThanView();
     void leftDragPansZoomedImage();
+    void preferredLevelJumps();
+    void shiftWheelScrollsSideways();
+    void ctrlWheelScrollsVertically();
+    void eogZoomShortcuts();
 
 private:
     bool load(const QString &path);
@@ -229,6 +233,58 @@ void ViewBehaviourTests::leftDragPansZoomedImage()
     QApplication::sendEvent(viewport, &move);
     QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(400, 400));
     QCOMPARE(view->horizontalScrollBar()->value(), before + 100);
+}
+
+void ViewBehaviourTests::preferredLevelJumps()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(0.9);
+    view->zoomInToNextLevel();
+    QCOMPARE(view->getZoomLevel(), 1.0);
+    view->zoomInToNextLevel();
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1 / 0.75));
+    view->zoomOutToPreviousLevel();
+    view->zoomOutToPreviousLevel();
+    QVERIFY(qFuzzyCompare(view->getZoomLevel(), 1 / 1.5));
+}
+
+void ViewBehaviourTests::shiftWheelScrollsSideways()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const qreal zoom = view->getZoomLevel();
+    const int x = view->horizontalScrollBar()->value();
+    const int y = view->verticalScrollBar()->value();
+    wheel(QPoint(500, 400), -120, Qt::ShiftModifier);
+    QCOMPARE(view->getZoomLevel(), zoom);
+    QVERIFY(view->horizontalScrollBar()->value() != x);
+    QCOMPARE(view->verticalScrollBar()->value(), y);
+}
+
+void ViewBehaviourTests::ctrlWheelScrollsVertically()
+{
+    QVERIFY(load(largePath));
+    view->setZoomLevel(1.0);
+    const qreal zoom = view->getZoomLevel();
+    const int x = view->horizontalScrollBar()->value();
+    const int y = view->verticalScrollBar()->value();
+    wheel(QPoint(500, 400), -120, Qt::ControlModifier);
+    QCOMPARE(view->getZoomLevel(), zoom);
+    QCOMPARE(view->horizontalScrollBar()->value(), x);
+    QVERIFY(view->verticalScrollBar()->value() != y);
+}
+
+void ViewBehaviourTests::eogZoomShortcuts()
+{
+    auto &actions = qvApp->getActionManager();
+    const auto has = [&actions](const QString &key, const QKeySequence &sequence) {
+        return actions.getAction(key)->shortcuts().contains(sequence);
+    };
+    QVERIFY(has("zoomin", QKeySequence(Qt::Key_Equal)));
+    QVERIFY(has("zoomin", QKeySequence(Qt::Key_Plus)));
+    QVERIFY(has("zoomout", QKeySequence(Qt::Key_Minus)));
+    QVERIFY(has("zoominlevel", QKeySequence(Qt::CTRL | Qt::Key_Equal)));
+    QVERIFY(has("zoomoutlevel", QKeySequence(Qt::CTRL | Qt::Key_Minus)));
 }
 
 int main(int argc, char *argv[])

@@ -32,6 +32,10 @@ public:
 
     void zoomOut(const QPoint &pos = QPoint(-1, -1));
 
+    // Jump to the next / previous of eog's preferred zoom levels (Ctrl + / Ctrl -).
+    void zoomInToNextLevel();
+    void zoomOutToPreviousLevel();
+
     void zoom(qreal scaleFactor, const QPoint &pos = QPoint(-1, -1));
 
     // Absolute zoom: 1.0 shows one image pixel per logical screen pixel.

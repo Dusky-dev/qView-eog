@@ -79,6 +79,10 @@ public:
 
     void zoomOut();
 
+    void zoomInToNextLevel();
+
+    void zoomOutToPreviousLevel();
+
     void resetZoom();
 
     void originalSize();

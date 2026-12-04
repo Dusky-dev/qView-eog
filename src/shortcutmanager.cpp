@@ -113,15 +113,26 @@ void ShortcutManager::initializeShortcutsList()
                            "randomfile",
                            QStringList(QKeySequence(Qt::Key_R).toString()),
                            {} });
+    // Like eog: = / + / - zoom in small steps, Ctrl + / Ctrl - jump between preferred levels.
+    shortcutsList.append({ tr("Zoom In"),
+                           "zoomin",
+                           { QKeySequence(Qt::Key_Equal).toString(),
+                             QKeySequence(Qt::Key_Plus).toString() },
+                           {} });
     shortcutsList.append(
-            { tr("Zoom In"), "zoomin", keyBindingsToStringList(QKeySequence::ZoomIn), {} });
-    // Allow zooming with Ctrl + plus like a regular person (without holding shift)
+            { tr("Zoom Out"), "zoomout", { QKeySequence(Qt::Key_Minus).toString() }, {} });
+    shortcutsList.append({ tr("Zoom In to Next Level"),
+                           "zoominlevel",
+                           keyBindingsToStringList(QKeySequence::ZoomIn),
+                           {} });
+    // Allow Ctrl + plus without holding shift
     if (!shortcutsList.last().defaultShortcuts.contains(
                 QKeySequence(Qt::CTRL | Qt::Key_Equal).toString()))
         shortcutsList.last().defaultShortcuts << QKeySequence(Qt::CTRL | Qt::Key_Equal).toString();
-
-    shortcutsList.append(
-            { tr("Zoom Out"), "zoomout", keyBindingsToStringList(QKeySequence::ZoomOut), {} });
+    shortcutsList.append({ tr("Zoom Out to Previous Level"),
+                           "zoomoutlevel",
+                           keyBindingsToStringList(QKeySequence::ZoomOut),
+                           {} });
     shortcutsList.append({ tr("Reset Zoom"),
                            "resetzoom",
                            QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()),
