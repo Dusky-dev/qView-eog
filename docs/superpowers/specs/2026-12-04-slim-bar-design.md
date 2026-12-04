@@ -23,7 +23,8 @@ blends in as much as possible. "At least for now": a full custom title bar may c
 - Slower zooming or loading.
 
 ## Approaches considered
-1. **Slim `QToolBar` in the main window's top toolbar area (picked by the user).** Native style
+1. **Slim bar under the native title bar (picked by the user).** Built as a non-movable
+   `QToolBar` in the main window's top toolbar area (the widget is the builder's call); native style
    paints it; Breeze may give it the title bar's colour. Simple, and nothing to break in the
    window manager.
 2. Full custom title bar (frameless window, own buttons). Matches eog's header bar exactly, but
@@ -37,13 +38,14 @@ blends in as much as possible. "At least for now": a full custom title bar may c
 - Field: shows `floor(zoom × 100 + 0.5)%`, right-aligned, about 9 characters wide. Enter with
   "150" or "150%" (spaces allowed before %) sets that zoom; anything else, or losing focus,
   puts the current value back. Disabled when both buttons are (no image).
-- ▾ menu: "Best fit" (toggle fit), then 33%, 50%, 100%, 133%, 200%, 500%, 1000%, 1500%, 2000%
+- ▾ menu: "Best fit" (toggle fit; a check item, as eog's stateful `toggle-zoom-fit`, its
+  state read when the menu opens), then 33%, 50%, 100%, 133%, 200%, 500%, 1000%, 1500%, 2000%
   (eog's `zoom_levels`, capped at the maximum zoom).
 - ⛶: fullscreen, tooltip "Show the current image in fullscreen mode".
 - ⋮ menu in eog's gear-menu order, with the qView actions that exist: Open…, Open With…,
-  Image Properties, Slideshow, Preferences, Keyboard Shortcuts, About. eog's Save, Save As,
-  Print, Set as Wallpaper, Show Presenter and the Show submenu have no qView action: listed in
-  the differences.
+  Image Properties (`showfileinfo`), Slideshow, Preferences (`options`), About. eog's Save,
+  Save As, Print, Set as Wallpaper, Show Presenter, the Show submenu and Keyboard Shortcuts
+  have no qView action (qView's shortcuts live in its Preferences): listed in the differences.
 
 ## Left to the builder
 - The view emits a zoom-changed signal from the one place the scale is applied; the field
