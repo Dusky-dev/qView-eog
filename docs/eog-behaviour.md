@@ -100,6 +100,27 @@ builds alternately (three rounds of three runs) puts this branch within ±10% of
 on every row, ahead about as often as behind. With 5% steps the rescale runs after each
 pause in zooming, as before; its cost per run is unchanged.
 
+### Final round (all changes, including panning, keys and drag-out)
+
+Upstream `b8b993a` and this branch run alternately, three rounds of two runs each; each
+cell is one round's median.
+
+```
+                                         upstream                 this branch
+first_load_4000x3000_jpg                 90.71  87.77  88.43       77.88  82.98  82.67 ms
+next_paced_median                        35.69  33.19  36.56       33.64  34.64  34.31 ms
+previous_rapid_median                    92.33  84.60  91.53       81.77  82.75  86.41 ms
+zoom_step_repaint_median                  1.22   1.08   1.22        0.98   1.01   1.06 ms
+zoom_step_repaint_max                     1.57   1.78   1.64        1.39   1.40   1.43 ms
+zoom_settle_incl_50ms_timer              61.54  61.55  61.50       61.06  60.82  60.81 ms
+load_12000x9000_png                    1165.06 1063.08 1140.11   1085.12 1071.22 1108.60 ms
+large_zoom_2x_fit_settle_incl_50ms_timer 77.29  75.98  76.44       61.60  77.38  79.15 ms
+large_zoom_step_repaint_median            1.19   0.98   1.08        1.13   1.11   1.06 ms
+peak_rss                               1145.36 1145.29 1145.26   1143.64 1143.78 1143.58 MiB
+```
+
+No row is slower beyond run-to-run noise.
+
 ## What changed
 
 | Behaviour | Now | Where |
@@ -108,19 +129,28 @@ pause in zooming, as before; its cost per run is unchanged.
 | Limits | 2% to 2000%, clamped; never below 1 px a side | `QVZoom::clampedTarget` |
 | Step | 5% per notch or key, at least one percentage point | `QVZoom::steppedZoom`, `scalefactor` default 5 |
 | Anchor | point under the cursor stays put; smaller-than-view axes are centred; no gaps at edges | `QVGraphicsView::placeImage` |
-| Fit | 95% of the window on the limiting side; no upscaling in a window; fullscreen upscales | `QVZoom::fitZoom`, `QVZoom::fitMargin` |
+| Fit | no margin, as eog's `zoom_fit_scale`; no upscaling in a window; fullscreen upscales | `QVZoom::fitZoom`, `fitInViewMarginless` |
+| First display | window sized like `eog_window_obtain_desired_size`: image + 10 px (measured), at most 85% of the screen, at least 360x350; an image that fits opens at 100% with a 5 px border | `MainWindow::setWindowSize` |
 | Resize | fitted stays fitted; zoomed keeps its zoom | `resizeEvent` |
-| Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy or link) | `mousePressEvent`, `startDragOut` |
-| Keys | `=`/`+`/`-` step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels; `1` actual size | `shortcutmanager.cpp` (eog: accels in `eog-application.c`) |
-| Fullscreen | small images are enlarged in fullscreen and return to actual size after | `MainWindow::fullscreenChanged` |
+| Panning | every pan is clamped so no gap opens at an edge; the middle button pans (it used to reset the zoom) | `keepImageInView`, `mousePressEvent` |
+| Left drag | pans if the image is larger than the view, otherwise drags the file URL out (copy, move or link; copy by default). In wheel-scrolls mode a left drag always drags out, as eog | `mousePressEvent`, `startDragOut` |
+| File moved away | if a drop target moves the file, the next file is shown, as after deleting it in qView | `dragOutFinished`, `MainWindow::currentFileRemoved` |
+| Keys | `=`/`+`/`-` (and keypad) step; `Ctrl`+`=`/`Ctrl`+`-` jump between eog's preferred levels; `1`, `Ctrl+0` (and keypad) 100%; `F` toggles fit | `shortcutmanager.cpp` (eog: accels in `eog-application.c`) |
+| Fullscreen | small images are enlarged in fullscreen and refit on leaving it | `MainWindow::fullscreenChanged` |
 | Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
+| Settings | saved values equal to upstream's old defaults are dropped once (a step counter, `eogmigration`), so existing users get the new defaults; values they chose are kept | `SettingsManager::migrateFromUpstreamDefaults` |
 
 ## Checked headless (xvfb and offscreen)
 
 - First display through the real `MainWindow`: centred, border on every side (screenshots).
 - A drag-out starts on a fitted image with the file URL only and no image data
   (offscreen platform only; under xcb a drag needs a real pointer), and none on a pannable one.
-- Double-click still toggles fullscreen; middle button still resets the zoom.
+- Double-click still toggles fullscreen; the middle button pans a zoomed image.
+- `F`, `Ctrl+0`, keypad `1`, `+`, `-` through the real window's shortcuts.
+- A drag-out offers copy, move and link; a file moved away (now, or a second later)
+  makes the window show the next file.
+- eog 45.3 itself, run headless (Xvfb 1920x1080, openbox): small images open at 100% with
+  a 5 px border; large ones fill a window of at most 85% of the screen.
 - Rotated, mirrored and flipped, animated GIF and SVG images; the whole behaviour suite
   also passes with `QT_SCALE_FACTOR=2`.
 - No two default shortcuts share a key.
@@ -134,12 +164,23 @@ pause in zooming, as before; its cost per run is unchanged.
 - macOS (titlebar overlay offsets) and Windows; real high-DPI screens.
 - Pinch and native zoom gestures (they go through the same clamped `zoom()`).
 
+## Differences from eog that remain
+
+- Background: eog's is black, qView's dark grey (`#212121`, a setting).
+- eog shrinks the window only when the image does not fit the whole screen; qView uses
+  its existing max-window setting (now 85%) as the trigger.
+- With the wheel set to scroll, `Ctrl`+left drag still moves the window (a qView feature)
+  rather than panning as in eog.
+- Keys outside the four requests keep qView's defaults: rotate (`Up`/`Down`; eog `Ctrl+R`,
+  `Ctrl+Shift+R`), random (`R`; eog `Ctrl+M`), slideshow (none; eog `F5`, which is
+  Reload in qView), file info (`I`). Mirror and Reset Zoom now have no default key, as
+  eog has none; both can be bound in the settings.
+- eog's drag also offers "ask"; Qt has no such action.
+
 ## Open questions
 
 - 100% now means actual pixels, as in eog. The original request described 100% as the
   whole image; the fitted view now shows its real percentage instead.
 - eog's one-point minimum step makes steps larger below about 20%.
-- The 95% margin is a suggestion, not a measured eog value.
-- Drag-out offers copy and link; eog also offers move.
-- `F` (qView: mirror) and `Ctrl+0` (qView: fit) differ from eog (toggle fit, 100%).
-- Middle button: eog pans, qView resets zoom.
+- The fork still uses upstream's settings name, so it shares saved settings with an
+  installed upstream qView (the one-time migration changes that shared file).
