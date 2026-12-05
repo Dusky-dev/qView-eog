@@ -61,15 +61,16 @@ kill "$app" 2> /dev/null
 wait "$app" 2> /dev/null
 app=
 
-configures=$(grep -E 'xdg_toplevel@[0-9]+\.configure\(' "$work/wayland.log" | grep -v '^ *->')
-geometries=$(grep -E 'xdg_surface@[0-9]+\.set_window_geometry\(' "$work/wayland.log")
+# libwayland 1.26 (Arch, 2026) writes "interface#id"; 1.22 (Ubuntu 24.04) writes "interface@id".
+configures=$(grep -E 'xdg_toplevel[@#][0-9]+\.configure\(' "$work/wayland.log" | grep -v -- ' -> ')
+geometries=$(grep -E 'xdg_surface[@#][0-9]+\.set_window_geometry\(' "$work/wayland.log")
 echo "$configures"
 echo "$geometries"
 # A frameless window asks for no server-side decoration.
-grep -E 'zxdg_toplevel_decoration_v1@[0-9]+\.(set_mode|configure)\(' "$work/wayland.log"
+grep -E 'zxdg_toplevel_decoration_v1[@#][0-9]+\.(set_mode|configure)\(' "$work/wayland.log"
 # The shadow KWin draws, where the build has it.
-grep -E -- '-> org_kde_kwin_shadow(_manager)?@[0-9]+\.(create|commit)\(' "$work/wayland.log"
-echo "app_id: $(grep -oE -- '-> xdg_toplevel@[0-9]+\.set_app_id\("[^"]*"' "$work/wayland.log" | head -1 | sed 's/.*(//')"
+grep -E -- '-> org_kde_kwin_shadow(_manager)?[@#][0-9]+\.(create|commit)\(' "$work/wayland.log"
+echo "app_id: $(grep -oE -- '-> xdg_toplevel[@#][0-9]+\.set_app_id\("[^"]*"' "$work/wayland.log" | head -1 | sed 's/.*(//')"
 
 status=0
 if [ -z "$configures" ]; then

@@ -307,7 +307,15 @@ No row is slower beyond run-to-run noise.
     portal.
   - Expected, not tested: Open With lists only the apps inside the sandbox, not the host's.
   - Show in folder goes through the OpenURI portal: not checked on a desktop.
-- **AppImage** (`dist/scripts/appimage.sh`): never run. The session's permission check refused
-  running it (it downloads and runs linuxdeploy's unpinned "continuous" AppImages).
+- **AppImage** (`dist/scripts/appimage.sh`): built in the Arch chroot (41 MB). Qt 6.12.1, the xcb
+  and Wayland platform plugins, xdg-shell, SVG and other image plugins, and both KWindowSystem
+  plugins are inside. On xcb (Xvfb) it runs with everything loaded from the bundle, KWindowSystem's
+  X11 plugin included. On Wayland, run against the container's KWin 5.27: app_id
+  `io.github.dusky_dev.qtEog`, the KWin shadow created and committed (the first run of the KF6
+  shadow), first configure 777 x 741 with no 640 x 480. It has no offscreen platform plugin, so
+  it can't run headless without a display. linuxdeploy's bundled `strip` can't read Arch's
+  binaries, so the script turns stripping off. It won't run on this container's Ubuntu 24.04
+  (older glibc).
+- The KWin gate's log patterns accept libwayland 1.26's `interface#id` as well as `interface@id`.
 - Stale after the rename (out of scope): `dist/scripts/linuxdeployqt.sh` and its call in
   `.github/workflows/build.yml`, `dist/linux/rpm`, `dist/linux/debian`, macOS and Windows files.

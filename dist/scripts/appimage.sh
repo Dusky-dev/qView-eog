@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build qtEog-<version>-<arch>.AppImage with linuxdeploy and its Qt plugin.
 #
-# NOT YET RUN: this script has never been run to completion. It downloads linuxdeploy's
-# "continuous" AppImages and runs them.
+# It downloads linuxdeploy's "continuous" AppImages (unpinned) into WORK_DIR/tools and runs them.
+# Built on Arch (Qt 6.12.1, KF 6.32) on 2026-12-05.
 #
 # Needs Qt 6.5 or later (qmake6), KF6 WindowSystem, wayland-client, wayland-protocols, cmake and
 # ninja. The AppImage runs on systems with the build system's glibc or newer.
@@ -30,6 +30,8 @@ done
 export PATH="$work/tools:$PATH"
 # linuxdeploy and its plugin are AppImages themselves: run them without FUSE.
 export APPIMAGE_EXTRACT_AND_RUN=1
+# linuxdeploy's bundled strip doesn't know newer sections (.relr.dyn on Arch) and fails on them.
+export NO_STRIP=1
 
 cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
     -DQV_REQUIRE_WINDOW_FEATURES="${REQUIRE_WINDOW_FEATURES:-ON}"
@@ -40,6 +42,8 @@ if [ -e "$appdir" ]; then
     exit 1
 fi
 DESTDIR="$appdir" cmake --install "$work/build"
+# appimagetool makes the AppImage's own icon (.DirIcon) from a PNG at the top of the AppDir.
+cp "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png" "$appdir/"
 
 export QMAKE=${QMAKE:-$(command -v qmake6 || command -v qmake)}
 plugins=$("$QMAKE" -query QT_INSTALL_PLUGINS)

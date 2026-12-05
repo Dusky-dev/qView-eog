@@ -30,7 +30,13 @@ flatpak-builder --user --install --install-deps-from=flathub --force-clean build
 
 ### AppImage
 
-`dist/scripts/appimage.sh` is meant to build one with linuxdeploy, but it has not been run yet.
+```bash
+dist/scripts/appimage.sh
+```
+
+This builds `bin/appimage/qtEog-<version>-x86_64.AppImage`, with Qt, the Wayland and xcb platform
+plugins and KWindowSystem's plugins inside. It runs on systems with the build system's glibc or newer,
+so build it on the oldest system it should run on. It downloads linuxdeploy and its Qt plugin first.
 
 ### From source
 
