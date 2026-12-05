@@ -324,5 +324,8 @@ No row is slower beyond run-to-run noise.
   `dist/linux/appimage-release-notes.md`. Cloud sessions can't create releases through the API,
   so releases go through this workflow. It needs Actions turned on for the fork.
 - The KWin gate's log patterns accept libwayland 1.26's `interface#id` as well as `interface@id`.
-- Stale after the rename (out of scope): `dist/scripts/linuxdeployqt.sh` and its call in
-  `.github/workflows/build.yml`, `dist/linux/rpm`, `dist/linux/debian`, macOS and Windows files.
+- Old packaging removed (2026-12-05): upstream's `build.yml` (Windows, macOS and Qt 5 builds, plus a
+  "qView Nightly" release from `main`), its deploy scripts, `dist/linux/rpm`, `dist/linux/debian`
+  and the Windows installer. CI now builds only the Arch AppImage (`release.yml`) and the checks
+  (`test.yml`). Kept, because CMake uses them: `dist/win/qView.ico`, `dist/win/qView.rc.in`,
+  `dist/mac/*.icns`, `dist/mac/Info.plist.in`.

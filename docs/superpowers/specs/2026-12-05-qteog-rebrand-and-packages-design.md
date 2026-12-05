@@ -59,7 +59,7 @@ Windows/macOS files, `dist/linux/rpm` and `debian`, internal comments that mean 
 - **AppImage**: replace `dist/scripts/linuxdeployqt.sh` (qt5ct, Qt 5 era, upstream update URL) with
   `dist/scripts/appimage.sh` using linuxdeploy + its Qt plugin, bundling the Wayland platform plugin
   and KWindowSystem's Wayland plugin. Built inside the Arch chroot (Qt 6.5+ with KF6), so it runs on
-  systems with that glibc or newer. No update information. `build.yml` points at the new script.
+  systems with that glibc or newer. No update information. (Later: `build.yml` and the old script were removed; `release.yml` builds it.)
 
 ## Verification
 
