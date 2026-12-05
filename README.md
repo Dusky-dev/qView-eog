@@ -35,8 +35,9 @@ dist/scripts/appimage.sh
 ```
 
 This builds `bin/appimage/qtEog-<version>-x86_64.AppImage`, with Qt, the Wayland and xcb platform
-plugins and KWindowSystem's plugins inside. It runs on systems with the build system's glibc or newer,
-so build it on the oldest system it should run on. It downloads linuxdeploy and its Qt plugin first.
+plugins and KWindowSystem's plugins inside. It uses the system's X11/xcb, Wayland client, OpenGL and font
+libraries, as AppImages do, and runs on systems with the build system's glibc or newer, so build it on
+the oldest system it should run on. It downloads linuxdeploy and its Qt plugin first.
 
 ### From source
 

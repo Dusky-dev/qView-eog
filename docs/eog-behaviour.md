@@ -233,8 +233,9 @@ No row is slower beyond run-to-run noise.
   macOS and Windows: not checked at all.
 - One bar on the user's KDE: first open at eog's size under KWin 6 / Qt 6.12 (fixed here
   only under KWin 5.27 / Qt 6.4); resizing from the grips; the X11 window menu (openbox
-  ignores the request; needs a KDE X11 session); the Qt 6 shadow (KF6) and the Wayland window
-  menu (Qt 6.5+ lines), which compile only there; a screenshot next to eog; the keys again.
+  ignores the request; needs a KDE X11 session); the Wayland window menu (compiles on Qt 6.11
+  and 6.12.1 since 2026-12-05, never triggered) and how the KF6 shadow looks (created and
+  committed under KWin 5.27 by the AppImage); a screenshot next to eog; the keys again.
   The bar was rebuilt after the spikes, so also again: dragging, snapping and double-click on
   Wayland; the shadow coming back after maximise and restore; the three CMake status lines.
 - Several screens: a window is sized before it is shown, against the screen Qt reports for
