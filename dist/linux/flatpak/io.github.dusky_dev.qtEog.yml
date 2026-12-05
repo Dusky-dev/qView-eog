@@ -1,5 +1,5 @@
 # Build and install from this checkout:
-#   flatpak-builder --user --install --force-clean build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
+#   flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
 app-id: io.github.dusky_dev.qtEog
 runtime: org.kde.Platform
 runtime-version: '6.11'

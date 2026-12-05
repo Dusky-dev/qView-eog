@@ -15,17 +15,18 @@ jurplel and the qView contributors, under the GPLv3.
 cd dist/linux/arch && makepkg -si
 ```
 
+The PKGBUILD builds the `main` branch. Until the qtEog work is merged into `main`, change
+`#branch=main` in it to the branch that has it; upstream's `main` does not build with it.
+
 ### Flatpak
 
 ```bash
-flatpak-builder --user --install --force-clean build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
+flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
 ```
 
 ### AppImage
 
-```bash
-dist/scripts/appimage.sh
-```
+`dist/scripts/appimage.sh` is meant to build one with linuxdeploy, but it has not been run yet.
 
 ### From source
 

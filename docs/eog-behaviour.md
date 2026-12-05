@@ -292,17 +292,22 @@ No row is slower beyond run-to-run noise.
 - **Arch** (`dist/linux/arch/PKGBUILD`, `qteog-git`): built with makepkg in an Arch bootstrap chroot
   (Qt 6.12.1, KF 6.32) from this branch on GitHub; all three window features on; namcap clean
   apart from implicit glibc/libgcc/libstdc++ and a false qt6-svg note. The suite there: 60 passed
-  offscreen, 57 passed + 3 skipped on xcb. The KWin gate could not run in the chroot: KWin 6.8
-  crashes when a client connects (the container's KWin passes the gate). The PKGBUILD builds
+  offscreen, 57 passed + 3 skipped on xcb. The KWin gate could not run in the chroot: its KWin 6.8
+  crashes when any client connects (Qt Designer as well as qtEog, with or without the system title
+  bar); the container's own KWin passes the gate. The PKGBUILD builds
   `main`, which only has this work once PR #1 is merged. Rebuild after a qt6-base update (the
   Wayland menu uses Qt's private headers).
 - **Flatpak** (`dist/linux/flatpak/io.github.dusky_dev.qtEog.yml`, `org.kde.Platform` 6.11): builds
   from the checkout with all three window features on; desktop file, icons and metainfo are
   exported; it runs in the sandbox. The runtime has `libqwayland.so`, xdg-shell and both
   KWindowSystem plugins. Sandbox limits:
-  - Delete: a file under the home folder goes to `~/.var/app/io.github.dusky_dev.qtEog/data/Trash`,
-    not the desktop's trash (Qt's trash follows `XDG_DATA_HOME`). A file on another mount goes to
-    that mount's `.Trash-<uid>` as usual. Fix: the trash portal.
-  - Open With lists only the apps inside the sandbox, not the host's.
+  - Delete: checked: a file on another mount goes to that mount's `.Trash-<uid>`, and Qt's home
+    trash in the sandbox is `~/.var/app/io.github.dusky_dev.qtEog/data`. Expected, not tested: a
+    file under the home folder then lands in that private trash, not the desktop's. Fix: the trash
+    portal.
+  - Expected, not tested: Open With lists only the apps inside the sandbox, not the host's.
   - Show in folder goes through the OpenURI portal: not checked on a desktop.
-- **AppImage** (`dist/scripts/appimage.sh`): not built yet; see the PR.
+- **AppImage** (`dist/scripts/appimage.sh`): never run. The session's permission check refused
+  running it (it downloads and runs linuxdeploy's unpinned "continuous" AppImages).
+- Stale after the rename (out of scope): `dist/scripts/linuxdeployqt.sh` and its call in
+  `.github/workflows/build.yml`, `dist/linux/rpm`, `dist/linux/debian`, macOS and Windows files.
