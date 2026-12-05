@@ -73,9 +73,8 @@ QList<OpenWith::OpenWithItem> OpenWith::getOpenWithItemsFromDesktopFiles(const Q
         auto dir = QDir(location);
         const auto &entryInfoList = dir.entryInfoList();
         for (const auto &fileInfo : entryInfoList) {
-            // Don't add qView to the open with menu!
-            if (fileInfo.fileName() == "qView.desktop"
-                || fileInfo.fileName() == "com.interversehq.qView.desktop")
+            // Don't add qtEog itself to the open with menu.
+            if (fileInfo.fileName() == "io.github.dusky_dev.qtEog.desktop")
                 continue;
 
             if (!fileInfo.fileName().endsWith(".desktop"))

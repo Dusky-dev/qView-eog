@@ -50,8 +50,8 @@ fi
 
 # Fresh settings with the welcome dialog already seen.
 export XDG_CONFIG_HOME="$work/config"
-mkdir -p "$XDG_CONFIG_HOME/qView"
-printf '[General]\nfirstlaunch=true\n' > "$XDG_CONFIG_HOME/qView/qView.conf"
+mkdir -p "$XDG_CONFIG_HOME/qtEog"
+printf '[General]\nfirstlaunch=true\n' > "$XDG_CONFIG_HOME/qtEog/qtEog.conf"
 
 WAYLAND_DISPLAY=qv-kwin QT_QPA_PLATFORM=wayland WAYLAND_DEBUG=1 "$bin" "$image" \
     > /dev/null 2> "$work/wayland.log" &
@@ -69,6 +69,7 @@ echo "$geometries"
 grep -E 'zxdg_toplevel_decoration_v1@[0-9]+\.(set_mode|configure)\(' "$work/wayland.log"
 # The shadow KWin draws, where the build has it.
 grep -E -- '-> org_kde_kwin_shadow(_manager)?@[0-9]+\.(create|commit)\(' "$work/wayland.log"
+echo "app_id: $(grep -oE -- '-> xdg_toplevel@[0-9]+\.set_app_id\("[^"]*"' "$work/wayland.log" | head -1 | sed 's/.*(//')"
 
 status=0
 if [ -z "$configures" ]; then

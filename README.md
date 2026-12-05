@@ -1,28 +1,36 @@
-<h1 align=center>qView</h1>
+<h1 align=center>qtEog</h1>
 
-<p align=center>qView is an image viewer designed with minimalism and usability in mind.</p>
+<p align=center>A Qt image viewer that behaves like Eye of GNOME.</p>
 
-<h3 align=center>
-    <a href="https://interversehq.com/qview/">Visit the website</a>
-</h3>
+qtEog follows Eye of GNOME 50's behaviour: zoom steps and limits, fit to window, keys, mouse buttons,
+drag and drop, and one header bar that holds the window controls (KWin still moves, snaps and
+shadows the window). It is a modified version of [qView](https://github.com/jurplel/qView) by
+jurplel and the qView contributors, under the GPLv3.
 
-<h4 align=center>
-    <a href="https://interversehq.com/qview/download">Downloads</a> |
-    <a href="https://interversehq.com/qview/changelog">Changelog</a> | <a href="https://interversehq.com/discord">Discord</a>
-</h4>
+## Install
 
-<p align=center>
-    <a href="https://interversehq.com/qview/download">
-        <img alt="Downloads shield" src="https://img.shields.io/github/downloads/jurplel/qview/total?color=blue&style=flat-square">
-    </a>
-    <a href="https://aur.archlinux.org/packages/qview/">
-        <img alt="AUR shield" src="https://img.shields.io/aur/version/qview?style=flat-square">
-    </a>
-    <a href="https://formulae.brew.sh/cask/qview">
-        <img alt="Homebrew cask shield" src="https://img.shields.io/homebrew/cask/v/qview?style=flat-square">
-    </a>
-</p>
+### Arch Linux
 
-<p align=center>
-    <img alt="Screenshot" src="https://interversehq.com/qview/assets/img/screenshot3.png">
-</p>
+```bash
+cd dist/linux/arch && makepkg -si
+```
+
+### Flatpak
+
+```bash
+flatpak-builder --user --install --force-clean build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
+```
+
+### AppImage
+
+```bash
+dist/scripts/appimage.sh
+```
+
+### From source
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build && sudo cmake --install build
+```
+
+Notes on how qtEog matches eog, and what still differs: [docs/eog-behaviour.md](docs/eog-behaviour.md).

@@ -1,14 +1,14 @@
 [Desktop Entry]
-Name=qView
+Name=qtEog
 GenericName=Image Viewer
 GenericName[pt]=Visualizador de imagens
 GenericName[ru]=Программа для просмотра изображений
 Type=Application
-Exec=qview %U
-Icon=com.interversehq.qView
+Exec=qteog %U
+Icon=io.github.dusky_dev.qtEog
 StartupNotify=true
-StartupWMClass=qview
-Comment=Minimal image viewer
+StartupWMClass=qtEog
+Comment=Image viewer that behaves like Eye of GNOME
 Comment[pt]=Visualizador de imagens minimalista
 Comment[ru]=Легковесный просмотрщик изображений
 Keywords=photos;pictures;jpeg;png;gif;webp;
