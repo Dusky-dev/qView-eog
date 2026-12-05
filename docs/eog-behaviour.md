@@ -277,9 +277,9 @@ No row is slower beyond run-to-run noise.
 
 ## Open questions
 
-- F11 does not enter fullscreen: upstream qView's `d0c945a` (April 2026) dropped the
-  "Full Screen" shortcut entry, so the F11 fix-up after it now applies to "Flip". eog's
-  fullscreen key is F11; not changed in this branch.
+- F11 toggles fullscreen (eog's `win.view-fullscreen` key). Upstream qView's `d0c945a`
+  (April 2026) had dropped the "Full Screen" shortcut entry; it is back, and always has F11.
+  Unlike eog, it also keeps the platform theme's standard fullscreen key.
 
 - 100% now means actual pixels, as in eog. The original request described 100% as the
   whole image; the fitted view now shows its real percentage instead.
