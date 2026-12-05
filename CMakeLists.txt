@@ -101,8 +101,9 @@ set(PROJECT_FORMS
     src/qvshortcutdialog.ui
 )
 
-# To disables both manual and automatic checking for updates
-option(QV_DISABLE_ONLINE_VERSION_CHECK "Disable online version check" OFF)
+# Disables both manual and automatic checking for updates. On by default: the checker asks
+# upstream qView's releases, which are not qtEog's.
+option(QV_DISABLE_ONLINE_VERSION_CHECK "Disable online version check" ON)
 if(NOT QV_DISABLE_ONLINE_VERSION_CHECK)
     list(APPEND PROJECT_SOURCES src/updatechecker.cpp)
     list(APPEND PROJECT_HEADERS src/updatechecker.h)
@@ -154,7 +155,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 # Add compile definitions based on options
-if(NOT QV_DISABLE_ONLINE_VERSION_CHECK)
+if(QV_DISABLE_ONLINE_VERSION_CHECK)
     target_compile_definitions(${PROJECT_NAME} PRIVATE QV_DISABLE_ONLINE_VERSION_CHECK)
 endif()
 
@@ -215,7 +216,9 @@ elseif(UNIX AND NOT APPLE)
 endif()
 
 # The frameless window's platform parts (src/qvwindowplatform.cpp), each optional: a missing one
-# drops that feature only.
+# drops that feature only. Packages turn on QV_REQUIRE_WINDOW_FEATURES so that a missing build
+# dependency fails the build instead.
+option(QV_REQUIRE_WINDOW_FEATURES "Fail if the window menu (X11, Wayland) or shadow is off" OFF)
 if(UNIX AND NOT APPLE)
     if(NOT NO_X11)
         target_compile_definitions(${PROJECT_NAME} PRIVATE QV_WINDOW_X11)
@@ -263,6 +266,16 @@ if(UNIX AND NOT APPLE)
         message(STATUS "Window shadow (KF${QT_VERSION_MAJOR}WindowSystem): on")
     else()
         message(STATUS "Window shadow (KF${QT_VERSION_MAJOR}WindowSystem): off")
+    endif()
+
+    if(QV_REQUIRE_WINDOW_FEATURES)
+        if(NO_X11 OR NOT QV_WINDOW_WAYLAND_ON OR NOT TARGET KF${QT_VERSION_MAJOR}::WindowSystem)
+            message(FATAL_ERROR "QV_REQUIRE_WINDOW_FEATURES: a window feature above is off")
+        endif()
+        # The Wayland window menu is compiled only with Qt 6.5 or later.
+        if(QT_VERSION VERSION_LESS 6.5)
+            message(FATAL_ERROR "QV_REQUIRE_WINDOW_FEATURES: needs Qt 6.5 or later, found ${QT_VERSION}")
+        endif()
     endif()
 endif()
 

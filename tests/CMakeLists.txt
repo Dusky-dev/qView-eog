@@ -84,7 +84,7 @@ function(qv_add_test_executable target source)
         QT_NO_FOREACH
     )
 
-    if(NOT QV_DISABLE_ONLINE_VERSION_CHECK)
+    if(QV_DISABLE_ONLINE_VERSION_CHECK)
         target_compile_definitions(${target} PRIVATE QV_DISABLE_ONLINE_VERSION_CHECK)
     endif()
 
