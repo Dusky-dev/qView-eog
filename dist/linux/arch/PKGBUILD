@@ -1,0 +1,40 @@
+# Maintainer: Dusky-dev
+pkgname=qteog-git
+_pkgname=qteog
+pkgver=1.0.r0.g0000000
+pkgrel=1
+pkgdesc='Qt image viewer that behaves like Eye of GNOME (a modified qView)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Dusky-dev/qView-eog'
+license=('GPL-3.0-or-later')
+# The Wayland client and xdg-shell plugins are in qt6-base. qtEog uses Qt's private GUI headers
+# for the Wayland window menu: rebuild it after a qt6-base update.
+depends=('qt6-base' 'qt6-svg' 'kwindowsystem' 'libx11' 'wayland' 'hicolor-icon-theme')
+makedepends=('git' 'cmake' 'ninja' 'qt6-tools' 'wayland-protocols')
+optdepends=('qt6-imageformats: TIFF, WebP and more formats'
+            'kimageformats: AVIF, HEIF, JPEG XL, PSD, XCF and more formats')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+# main holds qtEog once the rebrand is merged; set another branch with #branch=<name>.
+source=("$_pkgname::git+https://github.com/Dusky-dev/qView-eog.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$_pkgname"
+    printf '%s.r%s.g%s' \
+        "$(sed -n 's/^project(qView VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" \
+        "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+    cmake -S "$_pkgname" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DQV_REQUIRE_WINDOW_FEATURES=ON \
+        -DQV_DISABLE_ONLINE_VERSION_CHECK=ON
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}
