@@ -317,6 +317,12 @@ No row is slower beyond run-to-run noise.
   it can't run headless without a display. linuxdeploy's bundled `strip` can't read Arch's
   binaries, so the script turns stripping off. It won't run on this container's Ubuntu 24.04
   (older glibc).
+- **Releases** (`.github/workflows/release.yml`): every branch push builds the AppImage in an
+  `archlinux` container, smoke-tests it under Xvfb (`--version` must print `qtEog <version>`) and
+  keeps it as a workflow artifact. Pushing a tag equal to the CMake version (`1.0`, no `v`: the
+  update checker reads `tag_name` as a number) publishes it as a pre-release with the notes in
+  `dist/linux/appimage-release-notes.md`. Cloud sessions can't create releases through the API,
+  so releases go through this workflow. It needs Actions turned on for the fork.
 - The KWin gate's log patterns accept libwayland 1.26's `interface#id` as well as `interface@id`.
 - Stale after the rename (out of scope): `dist/scripts/linuxdeployqt.sh` and its call in
   `.github/workflows/build.yml`, `dist/linux/rpm`, `dist/linux/debian`, macOS and Windows files.
