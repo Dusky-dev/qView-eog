@@ -72,6 +72,7 @@ private slots:
     void fullscreenEnlargesSmallImage();
     void toggleFitLeavesZoomAlone();
     void mainWindowEogKeys();
+    void f11TogglesFullscreen();
     void dragOutMoveShowsNextFile();
     void folderWatchFollowsDisk();
     void folderWatchKeepsQViewOwnChanges();
@@ -867,6 +868,27 @@ void ViewBehaviourTests::mainWindowEogKeys()
     QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.05));
     QTest::keyClick(&window, Qt::Key_Minus, Qt::KeypadModifier);
     QVERIFY(qFuzzyCompare(windowView->getZoomLevel(), 1.0));
+}
+
+// eog binds F11 to win.view-fullscreen (eog-application.c).
+void ViewBehaviourTests::f11TogglesFullscreen()
+{
+    auto &actions = qvApp->getActionManager();
+    QVERIFY(actions.getAction("fullscreen")->shortcuts().contains(QKeySequence(Qt::Key_F11)));
+    QVERIFY(!actions.getAction("flip")->shortcuts().contains(QKeySequence(Qt::Key_F11)));
+
+    auto *window = new MainWindow;
+    const auto closeWindow = qScopeGuard([window]() { window->close(); });
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->activateWindow();
+    if (!QTest::qWaitForWindowActive(window))
+        QSKIP("The window could not be made active on this platform");
+    QVERIFY(!window->windowState().testFlag(Qt::WindowFullScreen));
+    QTest::keyClick(window, Qt::Key_F11);
+    QTRY_VERIFY(window->windowState().testFlag(Qt::WindowFullScreen));
+    QTest::keyClick(window, Qt::Key_F11);
+    QTRY_VERIFY(!window->windowState().testFlag(Qt::WindowFullScreen));
 }
 
 void ViewBehaviourTests::dragOutMoveShowsNextFile()

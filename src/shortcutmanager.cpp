@@ -162,15 +162,16 @@ void ShortcutManager::initializeShortcutsList()
     shortcutsList.append({ tr("Mirror"), "mirror", {}, {} });
     shortcutsList.append(
             { tr("Flip"), "flip", QStringList(QKeySequence(Qt::CTRL | Qt::Key_F).toString()), {} });
-
+    shortcutsList.append({ tr("Full Screen"),
+                           "fullscreen",
+                           keyBindingsToStringList(QKeySequence::FullScreen),
+                           {} });
     // Fixes alt+enter only working with numpad enter when using qt's standard keybinds
 #ifdef Q_OS_WIN
     shortcutsList.last().defaultShortcuts << QKeySequence(Qt::ALT | Qt::Key_Return).toString();
 #elif defined Q_OS_UNIX & !defined Q_OS_MACOS
-    // F11 is for some reason not there by default in GNOME
-    if (shortcutsList.last().defaultShortcuts.contains(
-                QKeySequence(Qt::CTRL | Qt::Key_F11).toString())
-        && !shortcutsList.last().defaultShortcuts.contains(QKeySequence(Qt::Key_F11).toString())) {
+    // eog's fullscreen key is F11, whatever the platform theme's standard key is.
+    if (!shortcutsList.last().defaultShortcuts.contains(QKeySequence(Qt::Key_F11).toString())) {
         shortcutsList.last().defaultShortcuts << QKeySequence(Qt::Key_F11).toString();
     }
 #endif
