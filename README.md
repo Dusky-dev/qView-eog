@@ -21,6 +21,10 @@ The PKGBUILD builds the `main` branch. Until the qtEog work is merged into `main
 ### Flatpak
 
 ```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+```bash
 flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
 ```
 
