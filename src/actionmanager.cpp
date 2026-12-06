@@ -591,8 +591,16 @@ void ActionManager::actionTriggered(QAction *triggeredAction, MainWindow *releva
         relevantWindow->zoomIn();
     } else if (key == "zoomout") {
         relevantWindow->zoomOut();
+    } else if (key == "actualsize") {
+        relevantWindow->actualSize();
+    } else if (key == "zoominlevel") {
+        relevantWindow->zoomInToNextLevel();
+    } else if (key == "zoomoutlevel") {
+        relevantWindow->zoomOutToPreviousLevel();
     } else if (key == "resetzoom") {
         relevantWindow->resetZoom();
+    } else if (key == "togglefit") {
+        relevantWindow->toggleFit();
     } else if (key == "originalsize") {
         relevantWindow->originalSize();
     } else if (key == "rotateright") {
@@ -720,9 +728,27 @@ void ActionManager::initializeActionLibrary()
     zoomOutAction->setData({ "disable" });
     actionLibrary.insert("zoomout", zoomOutAction);
 
+    auto *actualSizeAction = new QAction(QIcon::fromTheme("zoom-original"), tr("&Actual Size"));
+    actualSizeAction->setData({ "disable" });
+    actionLibrary.insert("actualsize", actualSizeAction);
+
+    auto *zoomInLevelAction = new QAction(QIcon::fromTheme("zoom-in"), tr("Zoom In to Next Level"));
+    zoomInLevelAction->setData({ "disable" });
+    actionLibrary.insert("zoominlevel", zoomInLevelAction);
+
+    auto *zoomOutLevelAction =
+            new QAction(QIcon::fromTheme("zoom-out"), tr("Zoom Out to Previous Level"));
+    zoomOutLevelAction->setData({ "disable" });
+    actionLibrary.insert("zoomoutlevel", zoomOutLevelAction);
+
     auto *resetZoomAction = new QAction(QIcon::fromTheme("zoom-fit-best"), tr("Reset &Zoom"));
     resetZoomAction->setData({ "disable" });
     actionLibrary.insert("resetzoom", resetZoomAction);
+
+    auto *toggleFitAction =
+            new QAction(QIcon::fromTheme("zoom-fit-best"), tr("Toggle Zoom to Fit"));
+    toggleFitAction->setData({ "disable" });
+    actionLibrary.insert("togglefit", toggleFitAction);
 
     auto *originalSizeAction = new QAction(QIcon::fromTheme("zoom-original"), tr("Ori&ginal Size"));
     originalSizeAction->setData({ "disable" });
@@ -827,7 +853,7 @@ void ActionManager::initializeActionLibrary()
     auto *aboutAction = new QAction(QIcon::fromTheme("help-about"), tr("&About"));
 #ifdef Q_OS_MACOS
     //: This is for the about dialog on mac
-    aboutAction->setText(tr("&About qView"));
+    aboutAction->setText(tr("&About qtEog"));
 #endif
     actionLibrary.insert("about", aboutAction);
 

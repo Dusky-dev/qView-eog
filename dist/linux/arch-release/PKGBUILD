@@ -1,0 +1,32 @@
+# Maintainer: Dusky-dev
+# Builds a tagged release. For the latest commit on main, use ../arch/PKGBUILD (qteog-git).
+pkgname=qteog
+pkgver=1.0
+pkgrel=1
+pkgdesc='Qt image viewer that behaves like Eye of GNOME (a modified qView)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Dusky-dev/qView-eog'
+license=('GPL-3.0-or-later')
+# The Wayland client and xdg-shell plugins are in qt6-base. qtEog uses Qt's private GUI headers
+# for the Wayland window menu: rebuild it after a qt6-base update.
+depends=('qt6-base' 'qt6-svg' 'kwindowsystem' 'libx11' 'wayland' 'hicolor-icon-theme')
+makedepends=('git' 'cmake' 'ninja' 'qt6-tools' 'wayland-protocols')
+optdepends=('qt6-imageformats: TIFF, WebP and more formats'
+            'kimageformats: AVIF, HEIF, JPEG XL, PSD, XCF and more formats')
+conflicts=('qteog-git')
+# The tag's git checkout, so the PKGBUILD can exist before the tag does.
+source=("$pkgname::git+https://github.com/Dusky-dev/qView-eog.git#tag=$pkgver")
+sha256sums=('SKIP')
+
+build() {
+    cmake -S "$pkgname" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DQV_REQUIRE_WINDOW_FEATURES=ON \
+        -DQV_DISABLE_ONLINE_VERSION_CHECK=ON
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

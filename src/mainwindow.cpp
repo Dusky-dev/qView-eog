@@ -1,8 +1,10 @@
 #include "mainwindow.h"
+#include "zoommath.h"
 #include "ui_mainwindow.h"
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
 #include "qvrenamedialog.h"
+#include "qvwindowframe.h"
 
 #include <QFileDialog>
 #include <QMessageBox>
@@ -53,6 +55,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     graphicsView = new QVGraphicsView(this);
     centralWidget()->layout()->addWidget(graphicsView);
 
+    // eog's header-bar controls, in a slim bar under the native title bar.
+    zoomBarWidget = new QVZoomBar(graphicsView, this);
+    addToolBar(Qt::TopToolBarArea, zoomBarWidget);
+    // The bar as the title bar (frameless window), unless the system title bar is chosen.
+    if (QVWindowFrame::wanted())
+        new QVWindowFrame(this, zoomBarWidget);
+    connect(zoomBarWidget, &QVZoomBar::fullscreenRequested, this, &MainWindow::toggleFullScreen);
+    connect(zoomBarWidget, &QVZoomBar::menuActionTriggered, this,
+            [this](QAction *action) { ActionManager::actionTriggered(action, this); });
+
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
 
@@ -61,6 +73,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(graphicsView, &QVGraphicsView::updatedLoadedPixmapItem, this,
             &MainWindow::setWindowSize);
     connect(graphicsView, &QVGraphicsView::cancelSlideshow, this, &MainWindow::cancelSlideshow);
+    connect(graphicsView, &QVGraphicsView::currentFileRemoved, this,
+            &MainWindow::currentFileRemoved);
+    connect(graphicsView, &QVGraphicsView::folderListChanged, this, &MainWindow::updateWindowTitle);
 
     // Initialize escape shortcut
     escShortcut = new QShortcut(Qt::Key_Escape, this);
@@ -158,7 +173,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     if (!settings.value("firstlaunch", false).toBool()) {
         settings.setValue("firstlaunch", true);
         settings.setValue("configversion", VERSION);
-        qvApp->openWelcomeDialog(this);
+        // Opened with the window, which may wait for its first image.
+        welcomeOnFirstShow = true;
     }
 }
 
@@ -208,6 +224,14 @@ void MainWindow::showEvent(QShowEvent *event)
     }
 
     QMainWindow::showEvent(event);
+
+    if (!shownOnce) {
+        shownOnce = true;
+        if (welcomeOnFirstShow) {
+            welcomeOnFirstShow = false;
+            QTimer::singleShot(0, this, [this]() { qvApp->openWelcomeDialog(this); });
+        }
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -225,6 +249,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     qvApp->getActionManager().untrackClonedActions(contextMenu);
     qvApp->getActionManager().untrackClonedActions(menuBar());
     qvApp->getActionManager().untrackClonedActions(virtualMenu);
+    qvApp->getActionManager().untrackClonedActions(zoomBarWidget->gearMenu());
 
     QMainWindow::closeEvent(event);
 }
@@ -247,8 +272,6 @@ void MainWindow::mousePressEvent(QMouseEvent *event)
         previousFile();
     else if (event->button() == Qt::MouseButton::ForwardButton)
         nextFile();
-    else if (event->button() == Qt::MouseButton::MiddleButton)
-        resetZoom();
 
     QMainWindow::mousePressEvent(event);
 }
@@ -315,9 +338,16 @@ void MainWindow::fullscreenChanged()
         fullscreenAction->setIcon(isFullscreen ? QIcon::fromTheme("view-restore")
                                                : QIcon::fromTheme("view-fullscreen"));
     }
+    // Like eog's header bar, the bar is not part of the fullscreen view.
+    zoomBarWidget->setVisible(!isFullscreen);
     ui->fullscreenLabel->setVisible(
             isFullscreen
             && qvApp->getSettingsManager().getBool(SettingsManager::Setting::FullScreenDetails));
+
+    // Whether small images are enlarged depends on fullscreen, and the resize can arrive
+    // before the state changes, so refit a fitted image here too.
+    if (graphicsView->isFitted())
+        graphicsView->resetScale();
 }
 
 void MainWindow::openFile(const QString &fileName)
@@ -347,9 +377,9 @@ void MainWindow::settingsUpdated()
 
 #ifdef COCOA_LOADED
     // titlebaralwaysdark/hidetitlebar
-    QVCocoaFunctions::setVibrancy(
-            settingsManager.getBool(SettingsManager::Setting::HideTitlebar),
-            settingsManager.getBool(SettingsManager::Setting::ForceDarkMode), windowHandle());
+    QVCocoaFunctions::setVibrancy(settingsManager.getBool(SettingsManager::Setting::HideTitlebar),
+                                  settingsManager.getBool(SettingsManager::Setting::ForceDarkMode),
+                                  windowHandle());
     // quitonlastwindow
     qvApp->setQuitOnLastWindowClosed(
             settingsManager.getBool(SettingsManager::Setting::QuitOnLastWindow));
@@ -441,8 +471,8 @@ void MainWindow::disableActions()
 void MainWindow::requestPopulateOpenWithMenu()
 {
     const QString curFilePath = getCurrentFileDetails().fileInfo.absoluteFilePath();
-    openWithFutureWatcher.setFuture(QtConcurrent::run(
-            [curFilePath] { return OpenWith::getOpenWithItems(curFilePath); }));
+    openWithFutureWatcher.setFuture(
+            QtConcurrent::run([curFilePath] { return OpenWith::getOpenWithItems(curFilePath); }));
 }
 
 void MainWindow::populateOpenWithMenu(const QList<OpenWith::OpenWithItem> openWithItems)
@@ -487,7 +517,7 @@ void MainWindow::refreshProperties()
 
 void MainWindow::updateWindowTitle()
 {
-    QString newString = "qView";
+    QString newString = "qtEog";
     if (getCurrentFileDetails().fileInfo.isFile()) {
         switch (qvApp->getSettingsManager().getInt(SettingsManager::Setting::TitleBarMode)) {
         case 1: {
@@ -510,7 +540,7 @@ void MainWindow::updateWindowTitle()
                 newString +=
                         " - " + QVInfoDialog::formatBytes(getCurrentFileDetails().fileInfo.size());
             }
-            newString += " - qView";
+            newString += " - qtEog";
             break;
         }
         }
@@ -531,6 +561,20 @@ void MainWindow::updateWindowFilePath()
     windowHandle()->setFilePath(shouldPopulate ? getCurrentFileDetails().fileInfo.absoluteFilePath()
                                                : "");
 }
+
+namespace {
+// eog sizes its first window to the image plus "decoration", which it measures as the GTK
+// window's allocation minus the image view's (eog_window_obtain_desired_size). On a real
+// desktop that difference is larger than the header bar alone, so the view ends up larger
+// than the image and an image that fits opens at 100% with a black border. Measured from
+// eog 50.4 on KDE Plasma (Wayland): 26 px left and right, 27 px top and bottom. (Under a
+// headless X server without a compositor, eog 45.3 gave only 5 px.) It comes from GTK, not
+// from a constant in eog's source.
+const QSize eogWindowSlack(52, 54);
+// eog's EOG_WINDOW_MIN_WIDTH / EOG_WINDOW_MIN_HEIGHT.
+constexpr int eogMinWindowWidth = 360;
+constexpr int eogMinWindowHeight = 350;
+} // namespace
 
 void MainWindow::setWindowSize()
 {
@@ -557,10 +601,13 @@ void MainWindow::setWindowSize()
             / 100.0;
 
     QSize imageSize = getCurrentFileDetails().loadedPixmapSize;
-    imageSize -= QSize(4, 4);
 
-    // Try to grab the current screen
-    QScreen *currentScreen = screenContaining(frameGeometry());
+    // Try to grab the current screen (a window never shown has no frame yet, and has a
+    // position only if one was restored)
+    const bool placedByWindowManager = !shownOnce && !testAttribute(Qt::WA_Moved);
+    QScreen *currentScreen = placedByWindowManager
+            ? screen()
+            : screenContaining(shownOnce ? frameGeometry() : geometry());
 
     // makeshift validity check
     bool screenValid = QGuiApplication::screens().contains(currentScreen);
@@ -570,8 +617,10 @@ void MainWindow::setWindowSize()
 
     QSize extraWidgetsSize{ 0, 0 };
 
-    if (menuBar()->isVisible())
-        extraWidgetsSize.rheight() += menuBar()->height();
+    if (!menuBar()->isHidden())
+        extraWidgetsSize.rheight() += menuBar()->sizeHint().height();
+    if (!zoomBarWidget->isHidden())
+        extraWidgetsSize.rheight() += zoomBarWidget->sizeHint().height();
 
     const int titlebarOverlap = getTitlebarOverlap();
     if (titlebarOverlap != 0)
@@ -581,7 +630,11 @@ void MainWindow::setWindowSize()
     const QSize hardLimitSize = currentScreen->availableSize() - windowFrameSize - extraWidgetsSize;
     const QSize screenSize = currentScreen->size();
     const QSize minWindowSize = (screenSize * minWindowResizedPercentage).boundedTo(hardLimitSize);
-    const QSize maxWindowSize = (screenSize * maxWindowResizedPercentage).boundedTo(hardLimitSize);
+    // Like eog, the maximum is for the whole window, so the image gets what is left after the
+    // menu bar and the slack.
+    const QSize maxWindowSize = ((screenSize * maxWindowResizedPercentage).boundedTo(hardLimitSize)
+                                 - extraWidgetsSize - eogWindowSlack)
+                                        .expandedTo(QSize(1, 1));
 
     if (imageSize.width() < minWindowSize.width() && imageSize.height() < minWindowSize.height()) {
         imageSize.scale(minWindowSize, Qt::KeepAspectRatio);
@@ -598,10 +651,33 @@ void MainWindow::setWindowSize()
         imageSize = minimumImageSize;
 #endif
 
+    // Like eog: some slack around the image, and never smaller than eog's minimum.
+    const QSize windowSize = (imageSize + eogWindowSlack + extraWidgetsSize)
+                                     .expandedTo(QSize(eogMinWindowWidth, eogMinWindowHeight))
+                                     .boundedTo(hardLimitSize + extraWidgetsSize);
+
+    // A window not shown yet only gets its size: the window manager places it, as for eog.
+    // One with a restored position keeps its centre, inside the screen.
+    if (placedByWindowManager) {
+        resize(windowSize);
+        return;
+    }
+    if (!shownOnce) {
+        const QRect available = currentScreen->availableGeometry();
+        QRect rect(QPoint(), windowSize);
+        rect.moveCenter(geometry().center());
+        rect.moveLeft(qBound(available.left(), rect.left(),
+                             qMax(available.left(), available.right() + 1 - rect.width())));
+        rect.moveTop(qBound(available.top(), rect.top(),
+                            qMax(available.top(), available.bottom() + 1 - rect.height())));
+        setGeometry(rect);
+        return;
+    }
+
     // Match center after new geometry
     // This is smoother than a single geometry set for some reason
     QRect oldRect = geometry();
-    resize(imageSize + extraWidgetsSize);
+    resize(windowSize);
     QRect newRect = geometry();
     newRect.moveCenter(oldRect.center());
 
@@ -652,6 +728,18 @@ bool MainWindow::getIsPixmapLoaded() const
 void MainWindow::setJustLaunchedWithImage(bool value)
 {
     justLaunchedWithImage = value;
+}
+
+void MainWindow::showWhenLoaded()
+{
+    if (isVisible() || showWhenLoadedConnection)
+        return;
+    // The view sizes the window (setWindowSize) before it emits fileChanged.
+    showWhenLoadedConnection = connect(graphicsView, &QVGraphicsView::fileChanged, this, [this]() {
+        disconnect(showWhenLoadedConnection);
+        show();
+        raise();
+    });
 }
 
 void MainWindow::openUrl(const QUrl &url)
@@ -862,15 +950,35 @@ void MainWindow::deleteFile(bool permanent)
         return;
     }
 
+    goToFileAfterRemoval();
+
+    if (!trashFilePath.isEmpty())
+        lastDeletedFiles.push({ trashFilePath, filePath });
+
+    disableActions();
+}
+
+void MainWindow::goToFileAfterRemoval()
+{
     auto afterDelete = qvApp->getSettingsManager().getInt(SettingsManager::Setting::AfterDelete);
     if (afterDelete > 1)
         nextFile();
     else if (afterDelete < 1)
         previousFile();
+}
 
-    if (!trashFilePath.isEmpty())
-        lastDeletedFiles.push({ trashFilePath, filePath });
-
+void MainWindow::currentFileRemoved()
+{
+    // As after deleting the file from qView: close it and show its neighbour. When it was the
+    // last in the folder, show the new last one rather than wrapping round or showing
+    // nothing, as eog's eog_window_list_store_image_removed (MIN (position, n_images - 1)).
+    const auto &details = getCurrentFileDetails();
+    const bool wasLast = details.loadedIndexInFolder >= details.folderFileInfoList.size() - 1;
+    graphicsView->closeImage();
+    if (wasLast && qvApp->getSettingsManager().getInt(SettingsManager::Setting::AfterDelete) > 1)
+        previousFile();
+    else
+        goToFileAfterRemoval();
     disableActions();
 }
 
@@ -993,9 +1101,29 @@ void MainWindow::zoomOut()
     graphicsView->zoomOut();
 }
 
+void MainWindow::actualSize()
+{
+    graphicsView->setZoomLevel(1.0);
+}
+
+void MainWindow::zoomInToNextLevel()
+{
+    graphicsView->zoomInToNextLevel();
+}
+
+void MainWindow::zoomOutToPreviousLevel()
+{
+    graphicsView->zoomOutToPreviousLevel();
+}
+
 void MainWindow::resetZoom()
 {
     graphicsView->resetScale();
+}
+
+void MainWindow::toggleFit()
+{
+    graphicsView->toggleFit();
 }
 
 void MainWindow::originalSize()

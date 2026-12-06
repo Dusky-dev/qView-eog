@@ -113,19 +113,39 @@ void ShortcutManager::initializeShortcutsList()
                            "randomfile",
                            QStringList(QKeySequence(Qt::Key_R).toString()),
                            {} });
+    // Like eog: = / + / - zoom in small steps, Ctrl + / Ctrl - jump between preferred levels.
     shortcutsList.append(
-            { tr("Zoom In"), "zoomin", keyBindingsToStringList(QKeySequence::ZoomIn), {} });
-    // Allow zooming with Ctrl + plus like a regular person (without holding shift)
+            { tr("Zoom In"),
+              "zoomin",
+              { QKeySequence(Qt::Key_Equal).toString(), QKeySequence(Qt::Key_Plus).toString() },
+              {} });
+    shortcutsList.append(
+            { tr("Zoom Out"), "zoomout", { QKeySequence(Qt::Key_Minus).toString() }, {} });
+    shortcutsList.append({ tr("Zoom In to Next Level"),
+                           "zoominlevel",
+                           keyBindingsToStringList(QKeySequence::ZoomIn),
+                           {} });
+    // Allow Ctrl + plus without holding shift
     if (!shortcutsList.last().defaultShortcuts.contains(
                 QKeySequence(Qt::CTRL | Qt::Key_Equal).toString()))
         shortcutsList.last().defaultShortcuts << QKeySequence(Qt::CTRL | Qt::Key_Equal).toString();
-
-    shortcutsList.append(
-            { tr("Zoom Out"), "zoomout", keyBindingsToStringList(QKeySequence::ZoomOut), {} });
-    shortcutsList.append({ tr("Reset Zoom"),
-                           "resetzoom",
-                           QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()),
+    shortcutsList.append({ tr("Zoom Out to Previous Level"),
+                           "zoomoutlevel",
+                           keyBindingsToStringList(QKeySequence::ZoomOut),
                            {} });
+    // eog has no key that only fits; F toggles fit instead (see "togglefit").
+    shortcutsList.append({ tr("Reset Zoom"), "resetzoom", {}, {} });
+    // eog's toggle-zoom-fit key: fit, or leave fit mode at the current zoom.
+    shortcutsList.append({ tr("Toggle Zoom to Fit"),
+                           "togglefit",
+                           QStringList(QKeySequence(Qt::Key_F).toString()),
+                           {} });
+    // eog's "normal size" keys: 100%, without the toggle back to fit that Original Size has.
+    shortcutsList.append(
+            { tr("Actual Size"),
+              "actualsize",
+              { QKeySequence(Qt::Key_1).toString(), QKeySequence(Qt::CTRL | Qt::Key_0).toString() },
+              {} });
     shortcutsList.append({ tr("Original Size"),
                            "originalsize",
                            QStringList(QKeySequence(Qt::Key_O).toString()),
@@ -138,19 +158,20 @@ void ShortcutManager::initializeShortcutsList()
                            "rotateleft",
                            QStringList(QKeySequence(Qt::Key_Down).toString()),
                            {} });
-    shortcutsList.append(
-            { tr("Mirror"), "mirror", QStringList(QKeySequence(Qt::Key_F).toString()), {} });
+    // eog has no mirror key, and F is its toggle-fit key.
+    shortcutsList.append({ tr("Mirror"), "mirror", {}, {} });
     shortcutsList.append(
             { tr("Flip"), "flip", QStringList(QKeySequence(Qt::CTRL | Qt::Key_F).toString()), {} });
-
+    shortcutsList.append({ tr("Full Screen"),
+                           "fullscreen",
+                           keyBindingsToStringList(QKeySequence::FullScreen),
+                           {} });
     // Fixes alt+enter only working with numpad enter when using qt's standard keybinds
 #ifdef Q_OS_WIN
     shortcutsList.last().defaultShortcuts << QKeySequence(Qt::ALT | Qt::Key_Return).toString();
 #elif defined Q_OS_UNIX & !defined Q_OS_MACOS
-    // F11 is for some reason not there by default in GNOME
-    if (shortcutsList.last().defaultShortcuts.contains(
-                QKeySequence(Qt::CTRL | Qt::Key_F11).toString())
-        && !shortcutsList.last().defaultShortcuts.contains(QKeySequence(Qt::Key_F11).toString())) {
+    // eog's fullscreen key is F11, whatever the platform theme's standard key is.
+    if (!shortcutsList.last().defaultShortcuts.contains(QKeySequence(Qt::Key_F11).toString())) {
         shortcutsList.last().defaultShortcuts << QKeySequence(Qt::Key_F11).toString();
     }
 #endif

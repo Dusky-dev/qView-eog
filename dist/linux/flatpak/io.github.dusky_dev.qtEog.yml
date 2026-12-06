@@ -1,0 +1,31 @@
+# Build and install from this checkout:
+#   flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
+app-id: io.github.dusky_dev.qtEog
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: qteog
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Previous/next, the folder watch, rename, delete and save work on the image's folder, not only
+  # the one file a portal would pass in. Flathub's eog has the same.
+  - --filesystem=host
+modules:
+  - name: qteog
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DQV_REQUIRE_WINDOW_FEATURES=ON
+      - -DQV_DISABLE_ONLINE_VERSION_CHECK=ON
+    sources:
+      - type: dir
+        path: ../../..
+        skip:
+          - build
+          - build-qt5
+          - build-flatpak
+          - .flatpak-builder
+          - bin

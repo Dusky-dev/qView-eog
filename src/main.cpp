@@ -10,9 +10,9 @@ int main(int argc, char *argv[])
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
 #endif
-    QCoreApplication::setOrganizationName("qView");
-    QCoreApplication::setApplicationName("qView");
-    QCoreApplication::setApplicationVersion(QString::number(VERSION));
+    QCoreApplication::setOrganizationName("qtEog");
+    QCoreApplication::setApplicationName("qtEog");
+    QCoreApplication::setApplicationVersion(QString::number(VERSION, 'f', 1));
     QVApplication app(argc, argv);
 
     QCommandLineParser parser;
@@ -32,8 +32,10 @@ int main(int argc, char *argv[])
     parser.process(app);
 #endif
 
-    auto *window = QVApplication::newWindow();
-    if (!parser.positionalArguments().isEmpty())
+    // With an image, the window appears once the image has loaded, already at its size.
+    const bool hasFile = !parser.positionalArguments().isEmpty();
+    auto *window = QVApplication::newWindow(!hasFile);
+    if (hasFile)
         QVApplication::openFile(window, parser.positionalArguments().constFirst(), true);
 
     const int ret = QApplication::exec();

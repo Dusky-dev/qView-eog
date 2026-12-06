@@ -1,0 +1,135 @@
+name: Release
+# Every push builds the AppImage (on Arch) and a Flatpak bundle, smoke-tests both, and rehearses the
+# release notes. A pushed tag that matches the CMake version (for example 1.0, no "v": the update
+# checker reads tag_name as a number) also publishes a pre-release with the AppImage, the Flatpak
+# bundle and the release PKGBUILD.
+on:
+  push:
+    branches: ['**']
+    tags: ['[0-9]*']
+
+jobs:
+  appimage:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build tools
+        run: |
+          pacman -Syu --noconfirm --needed base-devel cmake git ninja \
+            qt6-base qt6-svg qt6-tools qt6-wayland qt6-imageformats \
+            kwindowsystem libx11 wayland wayland-protocols xorg-server-xvfb
+
+      - uses: actions/checkout@v4
+
+      - name: Build the AppImage
+        run: WORK_DIR="$PWD/bin/appimage" dist/scripts/appimage.sh
+
+      - name: Smoke test
+        run: |
+          file=$(ls bin/appimage/qtEog-*.AppImage)
+          Xvfb :99 -nolisten tcp &
+          sleep 2
+          out=$(DISPLAY=:99 QT_QPA_PLATFORM=xcb "$file" --appimage-extract-and-run --version)
+          echo "$out"
+          version=$(sed -n 's/^project(qView VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          [ "$out" = "qtEog $version" ]
+          mkdir out
+          cp "$file" out/
+          qmake6 -query QT_VERSION > out/appimage-qt-version.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: out/
+
+  flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - uses: actions/checkout@v4
+
+      - name: Build the Flatpak bundle
+        run: |
+          version=$(sed -n 's/^project(qView VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo \
+            build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
+          mkdir out
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "out/qtEog-$version-x86_64.flatpak" io.github.dusky_dev.qtEog
+
+      - name: Smoke test
+        run: |
+          file=$(ls out/qtEog-*.flatpak)
+          flatpak install --user -y --noninteractive "$file"
+          out=$(flatpak run --env=QT_QPA_PLATFORM=offscreen io.github.dusky_dev.qtEog --version)
+          echo "$out"
+          version=$(sed -n 's/^project(qView VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          [ "$out" = "qtEog $version" ]
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: out/
+
+  publish:
+    needs: [appimage, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Check the versions match
+        run: |
+          version=$(sed -n 's/^project(qView VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          pkgver=$(sed -n 's/^pkgver=//p' dist/linux/arch-release/PKGBUILD)
+          if [ "$pkgver" != "$version" ]; then
+            echo "Release PKGBUILD pkgver $pkgver does not match CMake version $version" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match CMake version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Write the release notes
+        run: |
+          cp dist/linux/arch-release/PKGBUILD files/PKGBUILD
+          appimage=$(cd files && ls qtEog-*.AppImage)
+          flatpak=$(cd files && ls qtEog-*.flatpak)
+          sum() { sha256sum "files/$1" | cut -d' ' -f1; }
+          sed -e "s|@VERSION@|$VERSION|g" \
+              -e "s|@COMMIT@|$GITHUB_SHA|g" \
+              -e "s|@APPIMAGE@|$appimage|g" \
+              -e "s|@APPIMAGE_SHA256@|$(sum "$appimage")|g" \
+              -e "s|@FLATPAK@|$flatpak|g" \
+              -e "s|@FLATPAK_SHA256@|$(sum "$flatpak")|g" \
+              -e "s|@PKGBUILD_SHA256@|$(sum PKGBUILD)|g" \
+              -e "s|@QT@|$(cat files/appimage-qt-version.txt)|g" \
+              dist/linux/release-notes.md > notes.md
+          rm files/appimage-qt-version.txt
+          if grep -n '@[A-Z0-9_]*@' notes.md; then
+            echo "Unfilled placeholder in the release notes" >&2
+            exit 1
+          fi
+          cat notes.md
+          ls -l files
+
+      - name: Publish the pre-release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "qtEog $GITHUB_REF_NAME (pre-release)" --notes-file notes.md files/*

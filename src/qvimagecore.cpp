@@ -48,6 +48,20 @@ QVImageCore::QVImageCore(QObject *parent) : QObject(parent)
 
     waitingOnLoad = false;
 
+    // Folder changes come in bursts (a copy of many files, a move that is a create and a
+    // delete), so react once things settle. Don't react mid-load: the current path may be one
+    // that is being replaced, as during a rename.
+    folderChangeTimer.setSingleShot(true);
+    folderChangeTimer.setInterval(250);
+    connect(&folderWatcher, &QFileSystemWatcher::directoryChanged, &folderChangeTimer,
+            qOverload<>(&QTimer::start));
+    connect(&folderChangeTimer, &QTimer::timeout, this, [this]() {
+        if (waitingOnLoad)
+            folderChangeTimer.start();
+        else
+            emit watchedFolderChanged();
+    });
+
     // Connect to settings signal
     connect(&qvApp->getSettingsManager(), &SettingsManager::settingsUpdated, this,
             &QVImageCore::settingsUpdated);
@@ -333,6 +347,15 @@ void QVImageCore::updateFolderInfo(QString dirPath)
     }
 
     currentFileDetails.folderFileInfoList = getCompatibleFiles(dirPath);
+
+    // Watch this folder only. A watch on a folder that has since been deleted is dropped by
+    // Qt, so this also re-adds it if the folder comes back.
+    const QStringList watched = folderWatcher.directories();
+    if (watched.size() != 1 || watched.first() != dirPath) {
+        if (!watched.isEmpty())
+            folderWatcher.removePaths(watched);
+        folderWatcher.addPath(dirPath);
+    }
 
     DirInfo dirInfo = { dirPath, currentFileDetails.folderFileInfoList.count(),
                         qvGetSettingInt(SortMode), qvGetSettingBool(SortDescending) };

@@ -4,6 +4,7 @@
 #include "qvinfodialog.h"
 #include "qvimagecore.h"
 #include "qvgraphicsview.h"
+#include "qvzoombar.h"
 #include "openwith.h"
 
 #include <QMainWindow>
@@ -45,6 +46,9 @@ public:
 
     void setJustLaunchedWithImage(bool value);
 
+    // Shows and raises a hidden window when its view next reports a load (or a failed one).
+    void showWhenLoaded();
+
     QScreen *screenContaining(const QRect &rect);
 
     void openRecent(int i);
@@ -65,6 +69,11 @@ public:
 
     void deleteFile(bool permanent);
 
+    // The file on show was moved or removed by another program (for example a drag-out).
+    void currentFileRemoved();
+
+    void goToFileAfterRemoval();
+
     QString deleteFileLinuxFallback(const QString &path, bool putBack);
 
     void undoDelete();
@@ -79,7 +88,15 @@ public:
 
     void zoomOut();
 
+    void zoomInToNextLevel();
+
+    void actualSize();
+
+    void zoomOutToPreviousLevel();
+
     void resetZoom();
+
+    void toggleFit();
 
     void originalSize();
 
@@ -135,6 +152,12 @@ public slots:
 
     void disableActions();
 
+    QVZoomBar *zoomBar() const { return zoomBarWidget; }
+
+    // No menu for the toolbar area: it would offer to hide the bar, and with the menu bar
+    // off by default nothing could bring it back.
+    QMenu *createPopupMenu() override { return nullptr; }
+
 protected:
     bool event(QEvent *event) override;
 
@@ -161,6 +184,7 @@ protected slots:
 private:
     Ui::MainWindow *ui;
     QVGraphicsView *graphicsView;
+    QVZoomBar *zoomBarWidget;
 
     QMenu *contextMenu;
     QMenu *virtualMenu;
@@ -174,6 +198,10 @@ private:
     QColor customBackgroundColor;
 
     bool justLaunchedWithImage;
+
+    bool shownOnce = false;
+    bool welcomeOnFirstShow = false;
+    QMetaObject::Connection showWhenLoadedConnection;
 
     Qt::WindowStates storedWindowState;
 

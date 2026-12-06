@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(qView VERSION 7.0 LANGUAGES CXX)
+project(qView VERSION 1.0 LANGUAGES CXX)
 
 # Optional test building
 option(BUILD_TESTS "Build tests" OFF)
@@ -52,6 +52,9 @@ set(PROJECT_SOURCES
     src/mainwindow.cpp
     src/openwith.cpp
     src/qvgraphicsview.cpp
+    src/qvzoombar.cpp
+    src/qvwindowframe.cpp
+    src/qvwindowplatform.cpp
     src/qvoptionsdialog.cpp
     src/qvapplication.cpp
     src/qvaboutdialog.cpp
@@ -70,6 +73,10 @@ set(PROJECT_HEADERS
     src/mainwindow.h
     src/openwith.h
     src/qvgraphicsview.h
+    src/qvzoombar.h
+    src/qvwindowframe.h
+    src/qvwindowplatform.h
+    src/zoommath.h
     src/qvoptionsdialog.h
     src/qvapplication.h
     src/qvaboutdialog.h
@@ -94,8 +101,9 @@ set(PROJECT_FORMS
     src/qvshortcutdialog.ui
 )
 
-# To disables both manual and automatic checking for updates
-option(QV_DISABLE_ONLINE_VERSION_CHECK "Disable online version check" OFF)
+# Disables both manual and automatic checking for updates. On by default: the checker asks
+# upstream qView's releases, which are not qtEog's.
+option(QV_DISABLE_ONLINE_VERSION_CHECK "Disable online version check" ON)
 if(NOT QV_DISABLE_ONLINE_VERSION_CHECK)
     list(APPEND PROJECT_SOURCES src/updatechecker.cpp)
     list(APPEND PROJECT_HEADERS src/updatechecker.h)
@@ -143,11 +151,11 @@ target_link_libraries(${PROJECT_NAME} PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${QT
 
 # Set the executable name to lowercase on Linux
 if(UNIX AND NOT APPLE)
-    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "qview")
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "qteog")
 endif()
 
 # Add compile definitions based on options
-if(NOT QV_DISABLE_ONLINE_VERSION_CHECK)
+if(QV_DISABLE_ONLINE_VERSION_CHECK)
     target_compile_definitions(${PROJECT_NAME} PRIVATE QV_DISABLE_ONLINE_VERSION_CHECK)
 endif()
 
@@ -207,6 +215,70 @@ elseif(UNIX AND NOT APPLE)
     endif()
 endif()
 
+# The frameless window's platform parts (src/qvwindowplatform.cpp), each optional: a missing one
+# drops that feature only. Packages turn on QV_REQUIRE_WINDOW_FEATURES so that a missing build
+# dependency fails the build instead.
+option(QV_REQUIRE_WINDOW_FEATURES "Fail if the window menu (X11, Wayland) or shadow is off" OFF)
+if(UNIX AND NOT APPLE)
+    if(NOT NO_X11)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE QV_WINDOW_X11)
+        message(STATUS "Window menu (X11): on")
+    else()
+        message(STATUS "Window menu (X11): off")
+    endif()
+
+    set(QV_WINDOW_WAYLAND_ON OFF)
+    if(QT_VERSION_MAJOR EQUAL 6)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(QV_WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+            pkg_get_variable(QV_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+        endif()
+        find_program(QV_WAYLAND_SCANNER wayland-scanner)
+        # Qt 6.10 and later find the private headers as their own component.
+        if(NOT TARGET Qt6::GuiPrivate)
+            find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+        endif()
+        if(QV_WAYLAND_CLIENT_FOUND AND QV_WAYLAND_PROTOCOLS AND QV_WAYLAND_SCANNER
+           AND TARGET Qt6::GuiPrivate)
+            set(QV_XDG_SHELL_XML ${QV_WAYLAND_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml)
+            set(QV_XDG_SHELL_HEADER ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h)
+            add_custom_command(OUTPUT ${QV_XDG_SHELL_HEADER}
+                COMMAND ${QV_WAYLAND_SCANNER} client-header ${QV_XDG_SHELL_XML} ${QV_XDG_SHELL_HEADER}
+                DEPENDS ${QV_XDG_SHELL_XML})
+            target_sources(${PROJECT_NAME} PRIVATE ${QV_XDG_SHELL_HEADER})
+            target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+            target_link_libraries(${PROJECT_NAME} PRIVATE PkgConfig::QV_WAYLAND_CLIENT Qt6::GuiPrivate)
+            target_compile_definitions(${PROJECT_NAME} PRIVATE QV_WINDOW_WAYLAND)
+            set(QV_WINDOW_WAYLAND_ON ON)
+        endif()
+    endif()
+    if(QV_WINDOW_WAYLAND_ON)
+        message(STATUS "Window menu (Wayland): on (Qt 6.5 or later at run time)")
+    else()
+        message(STATUS "Window menu (Wayland): off (needs Qt 6, wayland-client, wayland-protocols, wayland-scanner, Qt6 GuiPrivate)")
+    endif()
+
+    find_package(KF${QT_VERSION_MAJOR}WindowSystem QUIET)
+    if(TARGET KF${QT_VERSION_MAJOR}::WindowSystem)
+        target_link_libraries(${PROJECT_NAME} PRIVATE KF${QT_VERSION_MAJOR}::WindowSystem)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE QV_WINDOW_SHADOW)
+        message(STATUS "Window shadow (KF${QT_VERSION_MAJOR}WindowSystem): on")
+    else()
+        message(STATUS "Window shadow (KF${QT_VERSION_MAJOR}WindowSystem): off")
+    endif()
+
+    if(QV_REQUIRE_WINDOW_FEATURES)
+        if(NO_X11 OR NOT QV_WINDOW_WAYLAND_ON OR NOT TARGET KF${QT_VERSION_MAJOR}::WindowSystem)
+            message(FATAL_ERROR "QV_REQUIRE_WINDOW_FEATURES: a window feature above is off")
+        endif()
+        # The Wayland window menu is compiled only with Qt 6.5 or later.
+        if(QT_VERSION VERSION_LESS 6.5)
+            message(FATAL_ERROR "QV_REQUIRE_WINDOW_FEATURES: needs Qt 6.5 or later, found ${QT_VERSION}")
+        endif()
+    endif()
+endif()
+
 # Compile definitions
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     "VERSION=${PROJECT_VERSION}"
@@ -246,10 +318,10 @@ install(TARGETS ${PROJECT_NAME}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
-install(FILES dist/linux/com.interversehq.qView.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES dist/linux/io.github.dusky_dev.qtEog.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(DIRECTORY dist/linux/hicolor/ DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor)
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/qview)
-install(FILES dist/linux/com.interversehq.qView.appdata.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/qteog)
+install(FILES dist/linux/io.github.dusky_dev.qtEog.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 
 # Include tests if requested
 if(BUILD_TESTS)

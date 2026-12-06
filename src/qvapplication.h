@@ -47,9 +47,9 @@ public:
 
     static void pickUrl(MainWindow *parnet = nullptr);
 
-    static MainWindow *newWindow();
+    static MainWindow *newWindow(bool show = true);
 
-    MainWindow *getMainWindow(bool shouldBeEmpty);
+    MainWindow *getMainWindow(bool shouldBeEmpty, bool showNewWindow = true);
 
     void checkUpdates(bool isStartupCheck);
 
@@ -87,7 +87,8 @@ public:
 
     void ensureFontLoaded(const QString &path);
 
-    static QIcon iconFromFont(const QString &fontFamily, const QChar &codePoint, const int pixelSize, const qreal pixelRatio);
+    static QIcon iconFromFont(const QString &fontFamily, const QChar &codePoint,
+                              const int pixelSize, const qreal pixelRatio);
 
     static qreal getPerceivedBrightness(const QColor &color);
 
