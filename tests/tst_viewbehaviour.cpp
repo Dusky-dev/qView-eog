@@ -107,6 +107,7 @@ private slots:
     void windowFrameStates();
     void windowFrameSetting();
     void windowShadowSource();
+    void windowRoundedCorners();
     void newWindowFirstShowSize_data();
     void newWindowFirstShowSize();
     void newWindowShowsAfterFailedLoad_data();
@@ -1815,11 +1816,13 @@ void ViewBehaviourTests::windowFrameLayout()
     QCOMPARE(hover(grip("gripRight"), QPoint(2, 590)), Qt::SizeFDiagCursor);
     QCOMPARE(hover(grip("gripBottom"), QPoint(2, 2)), Qt::SizeBDiagCursor);
 
-    // A 1 px outline on the window's edge pixels only.
+    // A 1 px outline on the window's edge pixels, and the rounded corners' squares.
     QWidget *outline = window->findChild<QWidget *>("frameOutline");
     QVERIFY(outline && outline->isVisible());
     QCOMPARE(outline->geometry(), r);
-    QCOMPARE(outline->mask(), QRegion(r).subtracted(QRegion(r.adjusted(1, 1, -1, -1))));
+    auto *frame = window->findChild<QVWindowFrame *>();
+    QVERIFY(frame && frame->cornerRadius() > 0);
+    QCOMPARE(outline->mask(), QVWindowFrame::outlineMask(r, frame->cornerRadius()));
     QVERIFY(outline->testAttribute(Qt::WA_TransparentForMouseEvents));
 
     // Never narrower than the bar's controls.
@@ -2153,6 +2156,140 @@ void ViewBehaviourTests::zoomBarKdeLook()
     QCOMPARE(QColor(at(image, 9, 1.5)).rgb(),
              QVKdeLook::mix(colors.activeBackground, colors.activeForeground, 0.3).rgb());
     minimize->setDown(false);
+}
+
+void ViewBehaviourTests::windowRoundedCorners()
+{
+    // The outline's mask: the edge, plus the corner squares when the corners are rounded.
+    const QRect r(0, 0, 100, 80);
+    QCOMPARE(QVWindowFrame::outlineMask(r, 0),
+             QRegion(r).subtracted(QRegion(r.adjusted(1, 1, -1, -1))));
+    QRegion corners = QVWindowFrame::outlineMask(r, 5);
+    QVERIFY(corners.contains(QRect(0, 0, 6, 6)));
+    QVERIFY(corners.contains(QRect(94, 74, 6, 6)));
+    QVERIFY(!corners.contains(QPoint(6, 6)));
+    QVERIFY(!corners.contains(QPoint(50, 40)));
+
+    // The window is see-through, rounded as Breeze rounds a window's (2.5 small spacings).
+    QSettings settings;
+    settings.setValue("options/bgcolor", "#3366cc");
+    qvApp->getSettingsManager().loadSettings();
+    auto *window = new MainWindow;
+    window->setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([window, &settings]() {
+        window->close();
+        delete window;
+        settings.remove("options/bgcolor");
+        qvApp->getSettingsManager().loadSettings();
+    });
+    QVGraphicsView *windowView = openInActiveWindow(*window, smallPath);
+    QVERIFY(windowView);
+    window->resize(500, 400);
+    auto *frame = window->findChild<QVWindowFrame *>();
+    QVERIFY(frame);
+    QVERIFY(window->testAttribute(Qt::WA_TranslucentBackground));
+    QCOMPARE(frame->cornerRadius(), QVKdeLook::cornerRadius(window->zoomBar()->font()));
+    const int radius = qCeil(frame->cornerRadius());
+
+    // The window as drawn, with an alpha channel: nothing outside the corners' curves, the
+    // whole window opaque everywhere else (nothing left see-through by the translucent window).
+    const auto drawn = [window]() {
+        QImage image(window->size(), QImage::Format_ARGB32);
+        image.fill(Qt::transparent);
+        window->render(&image, QPoint(), QRegion(),
+                       QWidget::DrawChildren | QWidget::DrawWindowBackground);
+        return image;
+    };
+    const auto checkRounded = [&](const QImage &image) {
+        const int w = image.width();
+        const int h = image.height();
+        for (const QPoint &p : { QPoint(0, 0), QPoint(w - 1, 0), QPoint(0, h - 1),
+                                 QPoint(w - 1, h - 1), QPoint(1, 0), QPoint(0, 1) }) {
+            if (qAlpha(image.pixel(p)) != 0)
+                return QString("corner pixel %1,%2 is %3")
+                        .arg(p.x())
+                        .arg(p.y())
+                        .arg(qAlpha(image.pixel(p)));
+        }
+        const int side = radius + 1;
+        QRegion cornerSquares;
+        for (const QPoint &corner :
+             { QPoint(0, 0), QPoint(w - side, 0), QPoint(0, h - side), QPoint(w - side, h - side) })
+            cornerSquares += QRect(corner, QSize(side, side));
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (qAlpha(image.pixel(x, y)) != 255 && !cornerSquares.contains(QPoint(x, y)))
+                    return QString("pixel %1,%2 is see-through (%3)")
+                            .arg(x)
+                            .arg(y)
+                            .arg(qAlpha(image.pixel(x, y)));
+            }
+        }
+        // Inside each corner's curve the window is drawn.
+        for (const QPoint &p : { QPoint(radius, radius), QPoint(w - 1 - radius, h - 1 - radius) })
+            if (qAlpha(image.pixel(p)) != 255)
+                return QString("inside the curve at %1,%2 is see-through").arg(p.x()).arg(p.y());
+        return QString();
+    };
+    QCOMPARE(checkRounded(drawn()), QString());
+    // With the side pane open too.
+    window->toggleSidePane();
+    QTRY_VERIFY(window->findChild<QWidget *>("sidePane")->isVisible());
+    QCOMPARE(checkRounded(drawn()), QString());
+    window->toggleSidePane();
+    QTRY_VERIFY(!window->findChild<QWidget *>("sidePane")->isVisible());
+
+    // The window's own pixels, as the offscreen platform keeps them: it has no alpha channel,
+    // so a cleared pixel is black there. The view's background is made blue to tell them apart.
+    const auto stored = [window]() {
+        QApplication::processEvents();
+        return window->screen()->grabWindow(window->winId()).toImage();
+    };
+    const auto cornersCleared = [](const QImage &image) {
+        const int w = image.width();
+        const int h = image.height();
+        for (const QPoint &p :
+             { QPoint(0, 0), QPoint(w - 1, 0), QPoint(0, h - 1), QPoint(w - 1, h - 1) })
+            if ((image.pixel(p) & 0xffffff) != 0)
+                return false;
+        return true;
+    };
+    QImage image = stored();
+    QVERIFY(cornersCleared(image));
+    QCOMPARE(QColor(image.pixel(image.width() / 2, image.height() - 1 - radius)),
+             QColor("#3366cc"));
+    // Only the image view repaints (as when panning and zooming): the corners stay cleared.
+    windowView->viewport()->update();
+    QVERIFY(cornersCleared(stored()));
+    windowView->zoomIn();
+    QVERIFY(cornersCleared(stored()));
+    window->zoomBar()->update();
+    QVERIFY(cornersCleared(stored()));
+
+    // Maximised: square, the corners drawn.
+    window->showMaximized();
+    QTRY_VERIFY(window->isMaximized());
+    QTRY_COMPARE(qAlpha(drawn().pixel(0, 0)), 255);
+    QTRY_VERIFY(!cornersCleared(stored()));
+    window->showNormal();
+    QTRY_VERIFY(!window->isMaximized());
+    QTRY_COMPARE(checkRounded(drawn()), QString());
+    QTRY_VERIFY(cornersCleared(stored()));
+
+    // The shadow reaches under the corners: its corner tiles are r + overlap square, alpha 110
+    // at the window's edge and under the cleared corner, none inside the window's curve far
+    // from it (KWin draws it beneath the window there anyway).
+    const int overlap = radius;
+    const QImage shadow = QVWindowPlatform::shadowSource(24, 110, overlap, frame->cornerRadius());
+    QCOMPARE(shadow.size(), QSize(2 * (24 + overlap) + 1, 2 * (24 + overlap) + 1));
+    QCOMPARE(qAlpha(shadow.pixel(24, 24 + overlap)), 110);
+    QCOMPARE(qAlpha(shadow.pixel(24 + overlap, 24)), 110);
+    QVERIFY(qAlpha(shadow.pixel(24, 24)) > 60);
+    QVERIFY(qAlpha(shadow.pixel(24, 24)) < 110);
+    QCOMPARE(qAlpha(shadow.pixel(24 + overlap, 24 + overlap)), 110);
+    QCOMPARE(qAlpha(shadow.pixel(0, 24 + overlap)), 0);
+    // Without rounding, the old look exactly.
+    QCOMPARE(QVWindowPlatform::shadowSource(24, 110, 0, 0), QVWindowPlatform::shadowSource());
 }
 
 void ViewBehaviourTests::windowShadowSource()

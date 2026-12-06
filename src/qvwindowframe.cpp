@@ -10,6 +10,8 @@
 #include <QMainWindow>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QtMath>
 #include <QTimer>
 #include <QWindow>
 
@@ -76,7 +78,8 @@ private:
 class Outline : public QWidget
 {
 public:
-    Outline(QWidget *window, QVZoomBar *bar) : QWidget(window), bar(bar)
+    Outline(QWidget *window, QVZoomBar *bar, qreal radius)
+        : QWidget(window), bar(bar), radius(radius)
     {
         setObjectName("frameOutline");
         setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -102,10 +105,32 @@ protected:
         QWidget::changeEvent(event);
     }
 
-    void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(rect(), color()); }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        if (radius <= 0) {
+            painter.fillRect(rect(), color());
+            return;
+        }
+        // The window is see-through: outside the rounded corners its pixels are cleared (the
+        // corner squares are all the mask lets this paint), then the edge is drawn round them.
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath outside;
+        outside.addRect(rect());
+        QPainterPath inside;
+        inside.addRoundedRect(QRectF(rect()), radius, radius);
+        painter.setCompositionMode(QPainter::CompositionMode_Clear);
+        painter.fillPath(outside.subtracted(inside), Qt::transparent);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        painter.setPen(QPen(color(), 1));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5,
+                                radius - 0.5);
+    }
 
 private:
     QVZoomBar *bar;
+    qreal radius;
 };
 
 QPoint eventPos(const QMouseEvent *event)
@@ -163,10 +188,30 @@ Qt::Edges QVWindowFrame::edgesAt(const QSize &windowSize, const QPoint &pos)
     return edges;
 }
 
+QRegion QVWindowFrame::outlineMask(const QRect &rect, qreal cornerRadius)
+{
+    QRegion mask = QRegion(rect).subtracted(QRegion(rect.adjusted(1, 1, -1, -1)));
+    if (cornerRadius > 0) {
+        const int side = qCeil(cornerRadius) + 1;
+        mask += QRect(rect.topLeft(), QSize(side, side));
+        mask += QRect(rect.right() - side + 1, rect.top(), side, side);
+        mask += QRect(rect.left(), rect.bottom() - side + 1, side, side);
+        mask += QRect(rect.right() - side + 1, rect.bottom() - side + 1, side, side);
+    }
+    return mask;
+}
+
 QVWindowFrame::QVWindowFrame(QMainWindow *window, QVZoomBar *bar)
     : QObject(window), window(window), bar(bar)
 {
     window->setWindowFlag(Qt::FramelessWindowHint);
+    // Rounded corners need a window with an alpha channel: chosen before it is first shown.
+    if (QVWindowPlatform::canBeSeeThrough()) {
+        radius = QVKdeLook::cornerRadius(bar->font());
+        window->setAttribute(Qt::WA_TranslucentBackground);
+        // Which stops it painting its background: what no child covers is filled as before.
+        window->setAutoFillBackground(true);
+    }
 
     bar->setWindowControls(true);
     bar->setTitle(window->windowTitle());
@@ -178,7 +223,7 @@ QVWindowFrame::QVWindowFrame(QMainWindow *window, QVZoomBar *bar)
 
     for (const char *name : { "gripTop", "gripBottom", "gripLeft", "gripRight" })
         grips.append(new Grip(window, name));
-    outline = new Outline(window, bar);
+    outline = new Outline(window, bar, radius);
 
     window->installEventFilter(this);
     bar->installEventFilter(this);
@@ -201,7 +246,7 @@ void QVWindowFrame::updateFrame()
     grips.at(2)->setGeometry(0, 0, gripSize, r.height());
     grips.at(3)->setGeometry(r.width() - gripSize, 0, gripSize, r.height());
     outline->setGeometry(r);
-    outline->setMask(QRegion(r).subtracted(QRegion(r.adjusted(1, 1, -1, -1))));
+    outline->setMask(outlineMask(r, radius));
 
     // Only a window in its normal state has edges to drag and show.
     const bool framed = !(window->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen));
@@ -236,7 +281,7 @@ bool QVWindowFrame::eventFilter(QObject *watched, QEvent *event)
             bar->setMaximizedLook(window->isMaximized());
             const bool normal =
                     !(window->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen));
-            QVWindowPlatform::setShadow(window, normal);
+            QVWindowPlatform::setShadow(window, normal, qCeil(radius), radius);
             break;
         }
         case QEvent::Show:
@@ -246,7 +291,7 @@ bool QVWindowFrame::eventFilter(QObject *watched, QEvent *event)
                 QTimer::singleShot(0, this, [this]() {
                     const bool normal =
                             !(window->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen));
-                    QVWindowPlatform::setShadow(window, normal);
+                    QVWindowPlatform::setShadow(window, normal, qCeil(radius), radius);
                 });
             }
             break;
