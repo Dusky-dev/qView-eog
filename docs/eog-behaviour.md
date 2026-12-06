@@ -317,12 +317,16 @@ No row is slower beyond run-to-run noise.
   it can't run headless without a display. linuxdeploy's bundled `strip` can't read Arch's
   binaries, so the script turns stripping off. It won't run on this container's Ubuntu 24.04
   (older glibc).
-- **Releases** (`.github/workflows/release.yml`): every branch push builds the AppImage in an
-  `archlinux` container, smoke-tests it under Xvfb (`--version` must print `qtEog <version>`) and
-  keeps it as a workflow artifact. Pushing a tag equal to the CMake version (`1.0`, no `v`: the
-  update checker reads `tag_name` as a number) publishes it as a pre-release with the notes in
-  `dist/linux/appimage-release-notes.md`. Cloud sessions can't create releases through the API,
-  so releases go through this workflow. It needs Actions turned on for the fork.
+- **Releases** (`.github/workflows/release.yml`): every push builds the AppImage in an `archlinux`
+  container (smoke test under Xvfb: `--version` must print `qtEog <version>`) and a Flatpak bundle
+  on Ubuntu (installed and run with `--version`, offscreen), then writes the release notes from
+  `dist/linux/release-notes.md` and checks that the release PKGBUILD's `pkgver` matches the CMake
+  version. Pushing a tag equal to the CMake version (`1.0`, no `v`: the update checker reads
+  `tag_name` as a number) publishes a pre-release with the AppImage, the Flatpak bundle and
+  `dist/linux/arch-release/PKGBUILD` (package `qteog`, built from the tag; it conflicts with
+  `qteog-git`). It was built with makepkg against tag `1.0` in the Arch chroot; namcap gave the
+  same notes as `qteog-git`. Cloud sessions can't create releases or push tags, so the user pushes
+  the tag.
 - The KWin gate's log patterns accept libwayland 1.26's `interface#id` as well as `interface@id`.
 - Old packaging removed (2026-12-05): upstream's `build.yml` (Windows, macOS and Qt 5 builds, plus a
   "qView Nightly" release from `main`), its deploy scripts, `dist/linux/rpm`, `dist/linux/debian`

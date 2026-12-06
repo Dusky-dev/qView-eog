@@ -12,11 +12,13 @@ jurplel and the qView contributors, under the GPLv3.
 ### Arch Linux
 
 ```bash
-cd dist/linux/arch && makepkg -si
+cd dist/linux/arch-release && makepkg -si
 ```
 
-The PKGBUILD builds the `main` branch. Until the qtEog work is merged into `main`, change
-`#branch=main` in it to the branch that has it; upstream's `main` does not build with it.
+This builds the latest tagged release (package `qteog`); the PKGBUILD is also attached to each
+release. `dist/linux/arch/PKGBUILD` (package `qteog-git`) builds the `main` branch instead. Until
+the qtEog work is merged into `main`, change `#branch=main` in it to the branch that has it;
+upstream's `main` does not build with it.
 
 ### Flatpak
 
