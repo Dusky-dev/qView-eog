@@ -96,6 +96,10 @@ private slots:
     void newWindowShowsAfterFailedLoad_data();
     void newWindowShowsAfterFailedLoad();
     void newWindowWelcomeDialog();
+    void overlayButtonsLikeEog();
+    void overlayButtonsFade();
+    void overlayButtonsWithoutImage();
+    void overlayButtonsOneImage();
 
 private:
     bool load(const QString &path);
@@ -1909,6 +1913,205 @@ void ViewBehaviourTests::newWindowWelcomeDialog()
 
     settings.setValue("firstlaunch", true);
     w->close();
+}
+
+// eog_scroll_view's overlay: previous/next at the side edges, the rotate pair at the bottom,
+// 12 px from the edges, shown on pointer movement and acting through the window's actions.
+static QToolButton *overlayButton(MainWindow &window, const char *name)
+{
+    return window.findChild<QToolButton *>(QString::fromLatin1(name));
+}
+
+static void movePointer(QVGraphicsView *windowView, const QPoint &pos)
+{
+    QMouseEvent move(QEvent::MouseMove, QPointF(pos),
+                     QPointF(windowView->viewport()->mapToGlobal(pos)), Qt::NoButton, Qt::NoButton,
+                     Qt::NoModifier);
+    QApplication::sendEvent(windowView->viewport(), &move);
+}
+
+void ViewBehaviourTests::overlayButtonsLikeEog()
+{
+    // A folder of its own: other tests add files next to large.png.
+    QTemporaryDir pairDir;
+    QVERIFY(pairDir.isValid());
+    QVERIFY(QFile::copy(largePath, pairDir.filePath("a.png")));
+    QVERIFY(QFile::copy(smallPath, pairDir.filePath("b.png")));
+
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.resize(900, 700);
+    QVGraphicsView *windowView = openInActiveWindow(window, pairDir.filePath("a.png"));
+    QVERIFY(windowView);
+
+    auto *previous = overlayButton(window, "overlayPrevious");
+    auto *next = overlayButton(window, "overlayNext");
+    auto *rotateLeft = overlayButton(window, "overlayRotateLeft");
+    auto *rotateRight = overlayButton(window, "overlayRotateRight");
+    QVERIFY(previous && next && rotateLeft && rotateRight);
+
+    // Hidden until the pointer moves over the image; plain moves need mouse tracking.
+    QVERIFY(windowView->viewport()->hasMouseTracking());
+    QVERIFY(!previous->isVisible() && !next->isVisible() && !rotateLeft->isVisible());
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(previous->isVisible() && next->isVisible() && rotateLeft->isVisible()
+                && rotateRight->isVisible());
+
+    // Measured from eog 50.4: 44 x 40 buttons, 12 px from the edges, the pair centred.
+    const QRect viewport = windowView->viewport()->geometry();
+    const auto rectIn = [windowView](QWidget *button) {
+        return QRect(button->mapTo(windowView, QPoint(0, 0)), button->size());
+    };
+    const QRect previousRect = rectIn(previous);
+    const QRect nextRect = rectIn(next);
+    const QRect leftRect = rectIn(rotateLeft);
+    const QRect rightRect = rectIn(rotateRight);
+    QCOMPARE(previousRect.size(), QSize(44, 40));
+    QCOMPARE(nextRect.size(), QSize(44, 40));
+    QCOMPARE(leftRect.size(), QSize(44, 40));
+    QCOMPARE(rightRect.size(), QSize(44, 40));
+    QCOMPARE(previousRect.left(), viewport.left() + 12);
+    QCOMPARE(nextRect.right(), viewport.right() - 12);
+    QVERIFY(qAbs(previousRect.center().y() - viewport.center().y()) <= 1);
+    QCOMPARE(nextRect.center().y(), previousRect.center().y());
+    QCOMPARE(leftRect.bottom(), viewport.bottom() - 12);
+    QCOMPARE(rightRect.left(), leftRect.right() + 1);
+    QVERIFY(qAbs((leftRect.left() + rightRect.right()) / 2 - viewport.center().x()) <= 1);
+
+    // Zooming and panning the image leaves them where they are.
+    windowView->setZoomLevel(1.0);
+    windowView->horizontalScrollBar()->setValue(windowView->horizontalScrollBar()->value() + 300);
+    windowView->verticalScrollBar()->setValue(windowView->verticalScrollBar()->value() + 200);
+    QCoreApplication::processEvents();
+    QCOMPARE(rectIn(previous), previousRect);
+    QCOMPARE(rectIn(next), nextRect);
+    QCOMPARE(rectIn(rotateLeft), leftRect);
+
+    // They follow the window's size.
+    window.resize(1000, 760);
+    QTRY_COMPARE(rectIn(next).right(), windowView->viewport()->geometry().right() - 12);
+
+    // Rotate right turns the image a quarter (4000 x 3000 becomes 3000 x 4000).
+    rotateRight->click();
+    QTRY_COMPARE(windowView->getCurrentFileDetails().loadedPixmapSize, QSize(3000, 4000));
+    rotateLeft->click();
+    QTRY_COMPARE(windowView->getCurrentFileDetails().loadedPixmapSize, QSize(4000, 3000));
+
+    // Next and previous go through the folder (a.png, b.png).
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    next->click();
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.fileName(), QString("b.png"));
+    spy.clear();
+    previous->click();
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.fileName(), QString("a.png"));
+
+    // They never take the keyboard focus, and the window's keys still work while they are
+    // shown (their actions are not a second, clashing copy of the shortcuts).
+    QCOMPARE(previous->focusPolicy(), Qt::NoFocus);
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(next->isVisible());
+    spy.clear();
+    QTest::keyClick(&window, Qt::Key_Right);
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.fileName(), QString("b.png"));
+}
+
+void ViewBehaviourTests::overlayButtonsFade()
+{
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.resize(900, 700);
+    QVGraphicsView *windowView = openInActiveWindow(window, largePath);
+    QVERIFY(windowView);
+    auto *next = overlayButton(window, "overlayNext");
+    QVERIFY(next);
+    auto *hideTimer = window.findChild<QTimer *>("overlayHideTimer");
+    QVERIFY(hideTimer);
+    // Nothing runs while they are hidden.
+    QVERIFY(!hideTimer->isActive());
+
+    // eog's OVERLAY_FADE_OUT_TIMEOUT_MS: 2 s after the last movement, then a 1 s fade.
+    QCOMPARE(hideTimer->interval(), 2000);
+    QElapsedTimer clock;
+    movePointer(windowView, QPoint(300, 300));
+    clock.start();
+    QTRY_VERIFY(next->isVisible());
+    QVERIFY(hideTimer->isActive());
+    QTRY_VERIFY_WITH_TIMEOUT(!next->isVisible(), 5000);
+    QVERIFY(clock.elapsed() >= 2900);
+    QVERIFY(!hideTimer->isActive());
+
+    // A move during the fade brings them back for another two seconds.
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(next->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!hideTimer->isActive(), 3000); // fading out now
+    QVERIFY(next->isVisible());
+    movePointer(windowView, QPoint(310, 300));
+    QVERIFY(hideTimer->isActive());
+    QTest::qWait(1500);
+    QVERIFY(next->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!next->isVisible(), 5000);
+
+    // The pointer on a button keeps them; leaving it starts the wait again.
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(next->isVisible());
+    QEvent enter(QEvent::Enter);
+    QApplication::sendEvent(next, &enter);
+    QVERIFY(!hideTimer->isActive());
+    QTest::qWait(3200);
+    QVERIFY(next->isVisible());
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(next, &leave);
+    QVERIFY(hideTimer->isActive());
+    QTRY_VERIFY_WITH_TIMEOUT(!next->isVisible(), 5000);
+}
+
+void ViewBehaviourTests::overlayButtonsWithoutImage()
+{
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.disableActions();
+    for (const char *name :
+         { "overlayPrevious", "overlayNext", "overlayRotateLeft", "overlayRotateRight" }) {
+        auto *button = overlayButton(window, name);
+        QVERIFY2(button, name);
+        QVERIFY2(!button->isEnabled(), name);
+    }
+}
+
+// eog disables previous/next with one image in the folder, and enables them when a second
+// one appears.
+void ViewBehaviourTests::overlayButtonsOneImage()
+{
+    QTemporaryDir oneDir;
+    QVERIFY(oneDir.isValid());
+    QImage image(300, 200, QImage::Format_RGB32);
+    image.fill(Qt::darkGreen);
+    QVERIFY(image.save(oneDir.filePath("only.png")));
+
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, oneDir.filePath("only.png"));
+    QVERIFY(windowView);
+    auto *previous = overlayButton(window, "overlayPrevious");
+    auto *next = overlayButton(window, "overlayNext");
+    auto *rotateRight = overlayButton(window, "overlayRotateRight");
+    QVERIFY(previous && next && rotateRight);
+    QTRY_VERIFY(rotateRight->isEnabled());
+    QVERIFY(!previous->isEnabled());
+    QVERIFY(!next->isEnabled());
+
+    QVERIFY(image.save(oneDir.filePath("second.png")));
+    QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 5000);
+    QVERIFY(previous->isEnabled());
 }
 
 int main(int argc, char *argv[])

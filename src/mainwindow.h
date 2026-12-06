@@ -5,6 +5,7 @@
 #include "qvimagecore.h"
 #include "qvgraphicsview.h"
 #include "qvzoombar.h"
+#include "qvoverlaybuttons.h"
 #include "openwith.h"
 
 #include <QMainWindow>
@@ -185,6 +186,7 @@ private:
     Ui::MainWindow *ui;
     QVGraphicsView *graphicsView;
     QVZoomBar *zoomBarWidget;
+    QVOverlayButtons *overlayButtons;
 
     QMenu *contextMenu;
     QMenu *virtualMenu;

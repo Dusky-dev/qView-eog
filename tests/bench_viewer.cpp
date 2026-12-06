@@ -16,6 +16,7 @@
 #include "qvapplication.h"
 #include "qvgraphicsview.h"
 #include "qvzoombar.h"
+#include "mainwindow.h"
 
 namespace {
 
@@ -66,6 +67,7 @@ private slots:
     void benchZoomSteps();
     void benchZoomStepsWithBar();
     void benchLargeImage();
+    void benchPanInWindow();
     void cleanupTestCase();
 
 private:
@@ -245,6 +247,45 @@ void ViewerBench::benchLargeImage()
     QTest::qWait(200);
     report("large_zoom_step_repaint_median", median(stepTimes), "ms");
     report("peak_rss", peakRssKb() / 1024.0, "MiB");
+}
+
+// A left-drag pan in a whole window (bar, frame and the overlay buttons, which pointer moves
+// reveal), each move painted before the next.
+void ViewerBench::benchPanInWindow()
+{
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    window.resize(1280, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *windowView = window.findChild<QVGraphicsView *>();
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    window.openFile(folderFiles.first());
+    QVERIFY(!spy.isEmpty() || spy.wait(30000));
+    windowView->setZoomLevel(1.0);
+    QTest::qWait(200);
+
+    QWidget *viewport = windowView->viewport();
+    QPoint pos = viewport->rect().center();
+    const auto send = [viewport](QEvent::Type type, const QPoint &at, Qt::MouseButton button,
+                                 Qt::MouseButtons buttons) {
+        QMouseEvent event(type, QPointF(at), QPointF(viewport->mapToGlobal(at)), button, buttons,
+                          Qt::NoModifier);
+        QApplication::sendEvent(viewport, &event);
+    };
+    send(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton);
+    QVector<double> moveTimes;
+    for (int i = 0; i < 200; i++) {
+        pos += QPoint(i < 100 ? -3 : 3, i < 100 ? -2 : 2);
+        QElapsedTimer timer;
+        timer.start();
+        send(QEvent::MouseMove, pos, Qt::NoButton, Qt::LeftButton);
+        window.repaint();
+        moveTimes << timer.nsecsElapsed() / 1e6;
+    }
+    send(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton);
+    report("pan_move_in_window_median", median(moveTimes), "ms");
+    window.close();
 }
 
 void ViewerBench::cleanupTestCase()

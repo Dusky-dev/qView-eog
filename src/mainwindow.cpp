@@ -65,6 +65,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(zoomBarWidget, &QVZoomBar::menuActionTriggered, this,
             [this](QAction *action) { ActionManager::actionTriggered(action, this); });
 
+    // eog's previous/next and rotate buttons over the image.
+    overlayButtons = new QVOverlayButtons(graphicsView, this);
+
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
 
@@ -75,7 +78,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(graphicsView, &QVGraphicsView::cancelSlideshow, this, &MainWindow::cancelSlideshow);
     connect(graphicsView, &QVGraphicsView::currentFileRemoved, this,
             &MainWindow::currentFileRemoved);
-    connect(graphicsView, &QVGraphicsView::folderListChanged, this, &MainWindow::updateWindowTitle);
+    connect(graphicsView, &QVGraphicsView::folderListChanged, this, [this]() {
+        updateWindowTitle();
+        // One file left, or a second one added: previous/next follow (as eog's gallery actions).
+        disableActions();
+    });
 
     // Initialize escape shortcut
     escShortcut = new QShortcut(Qt::Key_Escape, this);
@@ -250,6 +257,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     qvApp->getActionManager().untrackClonedActions(menuBar());
     qvApp->getActionManager().untrackClonedActions(virtualMenu);
     qvApp->getActionManager().untrackClonedActions(zoomBarWidget->gearMenu());
+    qvApp->getActionManager().untrackClonedActions(overlayButtons->actionHolder());
 
     QMainWindow::closeEvent(event);
 }
@@ -454,7 +462,8 @@ void MainWindow::disableActions()
                     clone->setEnabled(!lastDeletedFiles.isEmpty()
                                       && !lastDeletedFiles.top().pathInTrash.isEmpty());
                 } else if (cloneData.last() == "folderdisable") {
-                    clone->setEnabled(!getCurrentFileDetails().folderFileInfoList.isEmpty());
+                    // eog enables its gallery actions only with more than one image.
+                    clone->setEnabled(getCurrentFileDetails().folderFileInfoList.size() > 1);
                 } else if (cloneData.last() == "windowdisable") {
                     clone->setEnabled(true);
                 }
