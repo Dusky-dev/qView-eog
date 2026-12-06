@@ -254,6 +254,14 @@ No row is slower beyond run-to-run noise.
   committed under KWin 5.27 by the AppImage); a screenshot next to eog; the keys again.
   The bar was rebuilt after the spikes, so also again: dragging, snapping and double-click on
   Wayland; the shadow coming back after maximise and restore; the three CMake status lines.
+- Breeze look and rounded corners (2026-12-06), not yet seen on Plasma: the bar's colours
+  next to a Breeze title bar, in light and dark schemes, active and inactive; the drawn
+  buttons on hover and press; the zoom and menu icons on a scheme whose title bar is dark
+  and window light (they may not follow the bar's colours); the corners for fringes, the
+  shadow at the corners (the changed tiles have only compiled in CI, with KF6WindowSystem),
+  and the corners while panning; a quick-tiled window, whose corners Breeze squares and this
+  window keeps round. Under KWin 5.27 (virtual) the rounded window no longer sends an opaque
+  region, which the square one did; nothing more could be checked there.
 - Several screens: a window is sized before it is shown, against the screen Qt reports for
   it (usually the primary one), not the one KWin then puts it on; with screens of different
   sizes the 85% cap may come from the wrong one.
