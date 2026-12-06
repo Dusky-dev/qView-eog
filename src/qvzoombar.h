@@ -1,10 +1,13 @@
 #ifndef QVZOOMBAR_H
 #define QVZOOMBAR_H
 
+#include "qvdecorationhost.h"
 #include "qvkdelook.h"
 
 #include <QPair>
 #include <QToolBar>
+
+#include <memory>
 
 class QLabel;
 class QLineEdit;
@@ -46,6 +49,16 @@ public:
     void setKdeLook(const QVKdeLook::TitleBarColors &colors);
     bool hasKdeLook() const { return kdeLook; }
     const QVKdeLook::TitleBarColors &kdeColors() const { return titleBarColors; }
+    // The window decoration chosen in Plasma (kwinrc), drawn by its own plugin through the
+    // optional decoration module: the bar is then its title strip, with its window buttons.
+    // Tried when the bar becomes the title bar; without it, the bar keeps its own buttons.
+    bool hasHostedDecoration() const { return decorated(); }
+    // Plasma's decoration is Breeze (or none is set, Breeze being KWin's default), or the
+    // desktop isn't Plasma: only then may the bar draw Breeze's buttons itself.
+    bool usesBreeze() const;
+    // The decoration's button groups, in the bar's coordinates (empty without one).
+    QRect decorationButtonsRect(bool left) const;
+
     // The narrowest the bar can be with every control in view (the title gets 60 px).
     int controlsMinimumWidth() const;
     QLabel *titleLabel() const { return title; }
@@ -60,6 +73,9 @@ signals:
 
 protected:
     bool event(QEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
@@ -71,6 +87,23 @@ private:
     QMenu *menu = nullptr;
 
     void updateTitleText();
+    bool decorated() const { return decoration && windowControls; }
+    void loadDecoration();
+    void dropDecoration();
+    void updateDecorationWindow();
+    void updateDecorationGeometry();
+    void updateDecorationColors();
+
+    QVDecorationConfig decorationConfig;
+    std::unique_ptr<QVDecorationHost> decoration;
+    bool decorationTried = false;
+    // Over each button group: passes the pointer to the decoration.
+    QWidget *decorationLeft = nullptr;
+    QWidget *decorationRight = nullptr;
+    // In the bar's layout: keep the controls clear of the button groups.
+    QWidget *spacerLeft = nullptr;
+    QWidget *spacerRight = nullptr;
+    QColor stripColor;
 
     bool kdeLook = false;
     QVKdeLook::TitleBarColors titleBarColors;

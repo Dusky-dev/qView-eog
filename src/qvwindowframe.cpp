@@ -207,7 +207,8 @@ QVWindowFrame::QVWindowFrame(QMainWindow *window, QVZoomBar *bar)
     window->setWindowFlag(Qt::FramelessWindowHint);
     // Rounded corners need a window with an alpha channel: chosen before it is first shown.
     if (QVWindowPlatform::canBeSeeThrough()) {
-        radius = QVKdeLook::cornerRadius(bar->font());
+        // Breeze's rounded corners; another decoration's window stays square.
+        radius = bar->usesBreeze() ? QVKdeLook::cornerRadius(bar->font()) : 0;
         window->setAttribute(Qt::WA_TranslucentBackground);
         // Which stops it painting its background: what no child covers is filled as before.
         window->setAutoFillBackground(true);

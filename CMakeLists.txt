@@ -79,6 +79,7 @@ set(PROJECT_HEADERS
     src/openwith.h
     src/qvgraphicsview.h
     src/qvzoombar.h
+    src/qvdecorationhost.h
     src/qvkdelook.h
     src/qvoverlaybuttons.h
     src/qvfullscreentoolbar.h
@@ -278,9 +279,46 @@ if(UNIX AND NOT APPLE)
         message(STATUS "Window shadow (KF${QT_VERSION_MAJOR}WindowSystem): off")
     endif()
 
+    # The window decoration chosen in Plasma, drawn in the bar by its own plugin
+    # (src/kdecoration). A module of its own, loaded at run time: KDecoration3's hosting
+    # interface is private and tied to the Plasma version, so a module that no longer loads after
+    # an update leaves qtEog running with its own buttons. Off in the Flatpak and AppImage,
+    # which can't reach the host's decoration plugins.
+    option(QV_DECORATION_MODULE "Build the module that hosts the Plasma window decoration" ON)
+    set(QV_DECORATION_MODULE_ON OFF)
+    if(QV_DECORATION_MODULE AND QT_VERSION_MAJOR EQUAL 6)
+        find_package(KDecoration3 QUIET)
+        find_package(KF6CoreAddons QUIET)
+        if(TARGET KDecoration3::KDecoration3Private AND TARGET KF6::CoreAddons)
+            include(GNUInstallDirs)
+            add_library(qteog_kdecoration MODULE src/kdecoration/qvkdecorationhost.cpp src/qvdecorationhost.h)
+            set_target_properties(qteog_kdecoration PROPERTIES
+                PREFIX ""
+                OUTPUT_NAME "qteog-kdecoration"
+                AUTOMOC ON
+                CXX_STANDARD 20
+                CXX_STANDARD_REQUIRED ON)
+            target_link_libraries(qteog_kdecoration PRIVATE Qt6::Widgets KDecoration3::KDecoration
+                KDecoration3::KDecoration3Private KF6::CoreAddons)
+            install(TARGETS qteog_kdecoration LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/qteog)
+            target_compile_definitions(${PROJECT_NAME} PRIVATE
+                "QV_DECORATION_MODULE_DIR=\"${CMAKE_INSTALL_FULL_LIBDIR}/qteog\"")
+            set(QV_DECORATION_MODULE_ON ON)
+        endif()
+    endif()
+    if(QV_DECORATION_MODULE_ON)
+        message(STATUS "Window decoration module (KDecoration3): on")
+    else()
+        message(STATUS "Window decoration module (KDecoration3): off")
+    endif()
+
     if(QV_REQUIRE_WINDOW_FEATURES)
         if(NO_X11 OR NOT QV_WINDOW_WAYLAND_ON OR NOT TARGET KF${QT_VERSION_MAJOR}::WindowSystem)
             message(FATAL_ERROR "QV_REQUIRE_WINDOW_FEATURES: a window feature above is off")
+        endif()
+        # Unless turned off on purpose (Flatpak, AppImage).
+        if(QV_DECORATION_MODULE AND NOT QV_DECORATION_MODULE_ON)
+            message(FATAL_ERROR "QV_REQUIRE_WINDOW_FEATURES: the window decoration module is off (needs KDecoration3 and KF6CoreAddons, or -DQV_DECORATION_MODULE=OFF)")
         endif()
         # The Wayland window menu is compiled only with Qt 6.5 or later.
         if(QT_VERSION VERSION_LESS 6.5)

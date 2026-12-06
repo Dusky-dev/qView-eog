@@ -7,6 +7,8 @@
 #include <QString>
 
 class QFont;
+struct QVDecorationConfig;
+class QVDecorationHost;
 
 // What a frameless window needs to look like Breeze, KDE's window decoration, under Plasma:
 // the title bar colours of the user's colour scheme (as KWin's DecorationPalette takes them)
@@ -58,6 +60,15 @@ int buttonSize(const QFont &font);
 // Breeze's window corner radius: 2.5 small spacings, where a small spacing is a quarter of the
 // grid unit, at least 2 px (always 2 on Wayland, which scales the window as a whole).
 qreal cornerRadius(const QFont &font);
+
+// kwinrc's window decoration ([org.kde.kdecoration2] library, theme, BorderSize,
+// BorderSizeAuto) and the title bar colours, for the decoration module. The buttons are left
+// for the caller.
+QVDecorationConfig decorationConfig(const QString &kwinrcPath, const TitleBarColors &colors);
+// The decoration module's host (src/kdecoration), from the executable's folder or the install
+// folder; null when the module isn't there or can't load (QTEOG_NO_DECORATION_MODULE set to
+// anything but 0 skips it).
+QVDecorationHost *createDecorationHost();
 
 } // namespace QVKdeLook
 

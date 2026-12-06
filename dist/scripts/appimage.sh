@@ -34,7 +34,8 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export NO_STRIP=1
 
 cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-    -DQV_REQUIRE_WINDOW_FEATURES="${REQUIRE_WINDOW_FEATURES:-ON}"
+    -DQV_REQUIRE_WINDOW_FEATURES="${REQUIRE_WINDOW_FEATURES:-ON}" \
+    -DQV_DECORATION_MODULE=OFF
 cmake --build "$work/build"
 appdir="$work/AppDir"
 if [ -e "$appdir" ]; then

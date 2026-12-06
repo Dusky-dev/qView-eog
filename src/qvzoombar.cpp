@@ -14,6 +14,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
+#include <QPointer>
+#include <QtMath>
 #include <QSettings>
 #include <QHelpEvent>
 #include <QToolButton>
@@ -160,6 +162,92 @@ private:
     QColor negative;
     bool maximized = false;
 };
+
+// Over one of the decoration's button groups: the pointer goes to the decoration (hover, then
+// presses and releases a button takes); what no button takes goes on to the bar, which moves
+// the window from it.
+class DecorationArea : public QWidget
+{
+public:
+    DecorationArea(QWidget *bar, QVDecorationHost *host, const char *name)
+        : QWidget(bar), host(host)
+    {
+        setObjectName(name);
+        setMouseTracking(true);
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::Enter: {
+            const QPointF pos = static_cast<QEnterEvent *>(event)->position();
+            hover(QEvent::HoverEnter, pos);
+            hover(QEvent::HoverMove, pos);
+            return true;
+        }
+        case QEvent::Leave:
+            hover(QEvent::HoverLeave, QPointF(-1, -1));
+            return true;
+        case QEvent::MouseMove:
+            if (static_cast<QMouseEvent *>(event)->buttons() == Qt::NoButton) {
+                hover(QEvent::HoverMove, static_cast<QMouseEvent *>(event)->position());
+                return true;
+            }
+            return mouse(static_cast<QMouseEvent *>(event), event->type());
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonRelease:
+            return mouse(static_cast<QMouseEvent *>(event), event->type());
+        case QEvent::MouseButtonDblClick:
+            // A quick second click on a button is a click, not the bar's double-click.
+            return mouse(static_cast<QMouseEvent *>(event), QEvent::MouseButtonPress);
+        default:
+            return QWidget::event(event);
+        }
+    }
+
+private:
+    QPointF toStrip(const QPointF &pos) const { return pos + geometry().topLeft(); }
+
+    void hover(QEvent::Type type, const QPointF &pos)
+    {
+        const QPointF strip = type == QEvent::HoverLeave ? pos : toStrip(pos);
+        QHoverEvent hover(type, strip, mapToGlobal(pos), strip);
+        host->sendEvent(&hover);
+    }
+
+    bool mouse(QMouseEvent *event, QEvent::Type type)
+    {
+        QMouseEvent moved(type, toStrip(event->position()), event->globalPosition(),
+                          event->button(), event->buttons(), event->modifiers());
+        moved.setAccepted(false);
+        host->sendEvent(&moved);
+        if (moved.isAccepted()) {
+            event->accept();
+            return true;
+        }
+        // On to the bar.
+        event->ignore();
+        return false;
+    }
+
+    QVDecorationHost *host;
+};
+
+// WCAG's contrast ratio of two colours.
+qreal contrast(const QColor &a, const QColor &b)
+{
+    const auto luminance = [](const QColor &color) {
+        const auto channel = [](qreal c) {
+            return c <= 0.03928 ? c / 12.92 : qPow((c + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF())
+                + 0.0722 * channel(color.blueF());
+    };
+    const qreal la = luminance(a);
+    const qreal lb = luminance(b);
+    return (qMax(la, lb) + 0.05) / (qMin(la, lb) + 0.05);
+}
 } // namespace
 
 QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), view(view)
@@ -287,10 +375,16 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     addWidget(gearButton);
 
     const auto layout = windowButtonLayout();
-    setWindowButtonLayout(layout.first, layout.second);
-    if (QVKdeLook::isPlasma())
-        setKdeLook(QVKdeLook::titleBarColors(QVKdeLook::configFile("kdeglobals"),
-                                             QApplication::palette(this)));
+    if (QVKdeLook::isPlasma()) {
+        const QVKdeLook::TitleBarColors colors = QVKdeLook::titleBarColors(
+                QVKdeLook::configFile("kdeglobals"), QApplication::palette(this));
+        decorationConfig = QVKdeLook::decorationConfig(QVKdeLook::configFile("kwinrc"), colors);
+        buttonsLeft = layout.first;
+        buttonsRight = layout.second;
+        setKdeLook(colors);
+    } else {
+        setWindowButtonLayout(layout.first, layout.second);
+    }
 
     zoomOut = zoomOutButton;
     zoomIn = zoomInButton;
@@ -344,6 +438,181 @@ QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
     return { keptLeft, keep(right) };
 }
 
+bool QVZoomBar::usesBreeze() const
+{
+    return !QVKdeLook::isPlasma() || decorationConfig.library == QLatin1String("org.kde.breeze");
+}
+
+QRect QVZoomBar::decorationButtonsRect(bool left) const
+{
+    if (!decorated())
+        return QRect();
+    const QRectF rect = left ? decoration->leftButtons() : decoration->rightButtons();
+    return rect.isEmpty() ? QRect() : rect.toAlignedRect();
+}
+
+void QVZoomBar::loadDecoration()
+{
+    decorationTried = true;
+    if (!QVKdeLook::isPlasma())
+        return;
+    std::unique_ptr<QVDecorationHost> host(QVKdeLook::createDecorationHost());
+    if (!host)
+        return;
+    QVDecorationConfig config = decorationConfig;
+    config.buttonsLeft = buttonsLeft;
+    config.buttonsRight = buttonsRight;
+    config.alphaChannelSupported = window()->testAttribute(Qt::WA_TranslucentBackground);
+    host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
+    if (!host->load(config))
+        return;
+    host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
+    // The zoom field has to fit in the strip; a strip too short for it is left unused.
+    if (host->stripHeight() < field->minimumSizeHint().height() + 2)
+        return;
+
+    decoration = std::move(host);
+    const QPointer<QVZoomBar> bar(this);
+    decoration->repaintNeeded = [bar]() {
+        if (bar)
+            bar->update();
+    };
+    decoration->geometryChanged = [bar]() {
+        if (bar)
+            bar->updateDecorationGeometry();
+    };
+    decoration->closeRequested = [bar]() {
+        if (bar)
+            emit bar->closeRequested();
+    };
+    decoration->minimizeRequested = [bar]() {
+        if (bar)
+            emit bar->minimizeRequested();
+    };
+    decoration->maximizeToggleRequested = [bar]() {
+        if (bar)
+            emit bar->maximizeToggleRequested();
+    };
+    decorationLeft = new DecorationArea(this, decoration.get(), "decorationButtonsLeft");
+    decorationRight = new DecorationArea(this, decoration.get(), "decorationButtonsRight");
+}
+
+void QVZoomBar::dropDecoration()
+{
+    delete decorationLeft;
+    delete decorationRight;
+    decorationLeft = nullptr;
+    decorationRight = nullptr;
+    decoration.reset();
+}
+
+void QVZoomBar::updateDecorationWindow()
+{
+    if (!decoration)
+        return;
+    decoration->setWindow(qMax(width(), 1), isActiveWindow(), maximizedLook, devicePixelRatioF());
+    update();
+}
+
+void QVZoomBar::updateDecorationGeometry()
+{
+    if (!decorated()) {
+        setMinimumHeight(0);
+        setMaximumHeight(QWIDGETSIZE_MAX);
+        field->setMaximumHeight(QWIDGETSIZE_MAX);
+        if (decorationLeft) {
+            decorationLeft->hide();
+            decorationRight->hide();
+        }
+        return;
+    }
+    // The bar is the strip, its controls fitted in it.
+    const int strip = qCeil(decoration->stripHeight());
+    setFixedHeight(strip);
+    field->setMaximumHeight(strip - 2);
+    for (QToolButton *button : findChildren<QToolButton *>())
+        button->setMaximumHeight(strip);
+    const QRect left = decorationButtonsRect(true);
+    const QRect right = decorationButtonsRect(false);
+    if (spacerLeft)
+        spacerLeft->setFixedWidth(left.isEmpty() ? 0 : left.right() + 1);
+    if (spacerRight)
+        spacerRight->setFixedWidth(right.isEmpty() ? 0 : qMax(0, width() - right.left()));
+    decorationLeft->setGeometry(left);
+    decorationLeft->setVisible(!left.isEmpty());
+    decorationLeft->raise();
+    decorationRight->setGeometry(right);
+    decorationRight->setVisible(!right.isEmpty());
+    decorationRight->raise();
+    if (!stripColor.isValid() && width() > 1)
+        updateDecorationColors();
+}
+
+void QVZoomBar::updateDecorationColors()
+{
+    // The API has no text colour: the strip's colour between the button groups is read back,
+    // and the scheme's title bar text kept where it stands out on it, else white or black.
+    QImage image(qMax(width(), 1), qMax(height(), 1), QImage::Format_ARGB32_Premultiplied);
+    image.fill(titleBarColors.activeBackground);
+    {
+        QPainter painter(&image);
+        decoration->paint(&painter);
+    }
+    const QRect left = decorationButtonsRect(true);
+    const QRect right = decorationButtonsRect(false);
+    const int x =
+            ((left.isEmpty() ? 0 : left.right()) + (right.isEmpty() ? width() : right.left())) / 2;
+    stripColor = image.pixelColor(qBound(0, x, image.width() - 1), image.height() / 2);
+    stripColor.setAlpha(255);
+
+    const QColor light(Qt::white);
+    const QColor dark(Qt::black);
+    const QColor plain = contrast(light, stripColor) > contrast(dark, stripColor) ? light : dark;
+    const QColor active = contrast(titleBarColors.activeForeground, stripColor) >= 3
+            ? titleBarColors.activeForeground
+            : plain;
+    const QColor inactive = contrast(titleBarColors.inactiveForeground, stripColor) >= 3
+            ? titleBarColors.inactiveForeground
+            : QVKdeLook::mix(active, stripColor, 0.4);
+    QPalette palette = this->palette();
+    for (const auto role : { QPalette::WindowText, QPalette::ButtonText }) {
+        palette.setColor(QPalette::Active, role, active);
+        palette.setColor(QPalette::Inactive, role, inactive);
+        palette.setColor(QPalette::Disabled, role, QVKdeLook::mix(active, stripColor, 0.5));
+    }
+    for (const auto role : { QPalette::Window, QPalette::Button })
+        for (const auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
+            palette.setColor(group, role, stripColor);
+    setPalette(palette);
+}
+
+void QVZoomBar::paintEvent(QPaintEvent *event)
+{
+    if (!decorated()) {
+        QToolBar::paintEvent(event);
+        return;
+    }
+    QPainter painter(this);
+    painter.fillRect(rect(), stripColor.isValid() ? stripColor : titleBarColors.activeBackground);
+    decoration->paint(&painter);
+}
+
+void QVZoomBar::resizeEvent(QResizeEvent *event)
+{
+    QToolBar::resizeEvent(event);
+    if (decorated()) {
+        updateDecorationWindow();
+        updateDecorationGeometry();
+    }
+}
+
+void QVZoomBar::changeEvent(QEvent *event)
+{
+    QToolBar::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange)
+        updateDecorationWindow();
+}
+
 void QVZoomBar::setKdeLook(const QVKdeLook::TitleBarColors &colors)
 {
     kdeLook = true;
@@ -379,10 +648,30 @@ void QVZoomBar::setWindowButtonLayout(const QString &left, const QString &right)
     }
     windowActions.clear();
     maximizeButton = nullptr;
+    spacerLeft = nullptr;
+    spacerRight = nullptr;
+
+    // The hosted decoration draws its own buttons: the bar keeps room for them.
+    if (decorated()) {
+        QAction *first = actions().value(0);
+        if (!left.isEmpty()) {
+            spacerLeft = new QWidget(this);
+            spacerLeft->setObjectName("decorationSpacerLeft");
+            windowActions << insertWidget(first, spacerLeft);
+        }
+        if (!right.isEmpty()) {
+            spacerRight = new QWidget(this);
+            spacerRight->setObjectName("decorationSpacerRight");
+            windowActions << addWidget(spacerRight);
+        }
+        updateDecorationGeometry();
+        return;
+    }
 
     const auto makeWindowButton = [this](QChar code) -> QToolButton * {
         QToolButton *button = nullptr;
-        if (kdeLook) {
+        // Breeze's buttons only over Breeze: another decoration gets the icon theme's.
+        if (kdeLook && usesBreeze()) {
             static const QString codes = QStringLiteral("IAX");
             const int index = codes.indexOf(code);
             if (index >= 0) {
@@ -437,6 +726,13 @@ void QVZoomBar::setWindowButtonLayout(const QString &left, const QString &right)
 void QVZoomBar::setWindowControls(bool on)
 {
     windowControls = on;
+    // The bar becomes the title bar: the user's decoration, if it can be hosted.
+    if (on && !decorationTried)
+        loadDecoration();
+    if (decoration) {
+        setWindowButtonLayout(buttonsLeft, buttonsRight);
+        updateDecorationGeometry();
+    }
     spacerAction->setVisible(!on);
     titleAction->setVisible(on);
     for (QAction *action : qAsConst(windowActions))
@@ -460,10 +756,11 @@ void QVZoomBar::updateTitleText()
 void QVZoomBar::setMaximizedLook(bool maximized)
 {
     maximizedLook = maximized;
+    updateDecorationWindow();
     if (!maximizeButton)
         return;
     maximizeButton->setToolTip(maximized ? tr("Restore") : tr("Maximize"));
-    if (kdeLook) {
+    if (kdeLook && usesBreeze()) {
         static_cast<BreezeButton *>(maximizeButton)->setMaximized(maximized);
         return;
     }

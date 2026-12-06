@@ -9,7 +9,8 @@ url='https://github.com/Dusky-dev/qView-eog'
 license=('GPL-3.0-or-later')
 # The Wayland client and xdg-shell plugins are in qt6-base. qtEog uses Qt's private GUI headers
 # for the Wayland window menu: rebuild it after a qt6-base update.
-depends=('qt6-base' 'qt6-svg' 'kwindowsystem' 'libx11' 'wayland' 'hicolor-icon-theme')
+depends=('qt6-base' 'qt6-svg' 'kwindowsystem' 'kdecoration' 'kcoreaddons' 'libx11' 'wayland'
+         'hicolor-icon-theme')
 makedepends=('git' 'cmake' 'ninja' 'qt6-tools' 'wayland-protocols')
 optdepends=('qt6-imageformats: TIFF, WebP and more formats'
             'kimageformats: AVIF, HEIF, JPEG XL, PSD, XCF and more formats')

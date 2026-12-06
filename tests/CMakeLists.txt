@@ -103,6 +103,12 @@ qv_add_test_executable(viewerbench bench_viewer.cpp)
 qv_add_test_executable(viewbehaviourtests tst_viewbehaviour.cpp)
 target_compile_definitions(viewbehaviourtests PRIVATE QV_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME ViewBehaviourTests COMMAND viewbehaviourtests)
+# The window decoration module, when it is built: the test puts it beside itself to load it.
+if(TARGET qteog_kdecoration)
+    add_dependencies(viewbehaviourtests qteog_kdecoration)
+    target_compile_definitions(viewbehaviourtests PRIVATE
+        QV_TEST_DECORATION_MODULE="$<TARGET_FILE:qteog_kdecoration>")
+endif()
 
 # Add the test
 add_test(NAME ActionManagerTests COMMAND actionmanagertests)
