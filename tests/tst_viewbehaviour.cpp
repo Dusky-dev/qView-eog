@@ -22,6 +22,7 @@
 #include "qvinfodialog.h"
 #include "qvwelcomedialog.h"
 #include "qvoptionsdialog.h"
+#include "qvexif.h"
 #include "qvsidepane.h"
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -119,6 +120,7 @@ private slots:
     void reloadsWhenFileChangesOnDisk();
     void fullscreenToolbarLikeEog();
     void sidePaneLikeEog();
+    void sidePaneExifLikeEog();
 
 private:
     bool load(const QString &path);
@@ -2736,6 +2738,121 @@ void ViewBehaviourTests::sidePaneLikeEog()
     QVERIFY(!menuAction->isChecked());
     QCOMPARE(QSettings().value("sidepane").toBool(), false);
     QCOMPARE(windowView->getZoomLevel(), 3.0);
+}
+
+void ViewBehaviourTests::sidePaneExifLikeEog()
+{
+    // The camera rows, from a JPEG's EXIF data, in the text libexif and eog give (checked with
+    // the exif tool): APP1 segments made by hand in both byte orders, with Model, ExposureTime
+    // 1/100, FNumber 28/10, ISO 200, DateTimeOriginal, MeteringMode 5, FocalLength 50/1 and
+    // FocalLengthIn35mmFilm 75.
+    const QByteArray segments[] = {
+        QByteArray::fromHex("ffe100c045786966000049492a00080000000200100102000c00000026000000698704"
+                            "00010000003200000000000000"
+                            "546573742043616d6572610007009a820500010000008c0000009d8205000100000094"
+                            "0000002788030001000000c800"
+                            "000003900200140000009c0000000792030001000000050000000a92050001000000b0"
+                            "00000005a40300010000004b00"
+                            "00000000000001000000640000001c0000000a000000323032343a30363a3135203134"
+                            "3a33303a303500320000000100"
+                            "0000"),
+        QByteArray::fromHex("ffe100c04578696600004d4d002a000000080002011000020000000c00000026876900"
+                            "04000000010000003200000000"
+                            "546573742043616d657261000007829a0005000000010000008c829d00050000000100"
+                            "000094882700030000000100c8"
+                            "000090030002000000140000009c920700030000000100050000920a00050000000100"
+                            "0000b0a405000300000001004b"
+                            "00000000000000000001000000640000001c0000000a323032343a30363a3135203134"
+                            "3a33303a303500000000320000"
+                            "0001"),
+    };
+    QByteArray jpeg;
+    {
+        QBuffer buffer(&jpeg);
+        buffer.open(QIODevice::WriteOnly);
+        QImage image(40, 30, QImage::Format_RGB32);
+        image.fill(Qt::darkCyan);
+        QVERIFY(image.save(&buffer, "JPG"));
+    }
+    for (const QByteArray &segment : segments) {
+        const QByteArray withExif = jpeg.left(2) + segment + jpeg.mid(2);
+        const QVExif exif = QVExif::fromJpeg(withExif);
+        QVERIFY(exif.found);
+        QCOMPARE(exif.camera, QString("Test Camera"));
+        QCOMPARE(exif.aperture, QString("f/2.8"));
+        QCOMPARE(exif.exposure, QString("1/100 sec."));
+        QCOMPARE(exif.iso, QString("200"));
+        QCOMPARE(exif.metering, QString("Pattern"));
+        QCOMPARE(exif.focalLength, QString("75.0 (35mm film), 50.0 (lens)"));
+        QCOMPARE(exif.taken, QDateTime(QDate(2024, 6, 15), QTime(14, 30, 5)));
+
+        // Cut short anywhere, it never reads past the end.
+        for (int length = 0; length < withExif.size(); ++length)
+            QVExif::fromJpeg(withExif.left(length));
+    }
+    QVERIFY(!QVExif::fromJpeg(jpeg).found);
+
+    // Exposure times as libexif writes them.
+    const auto exposure = [](quint32 numerator, quint32 denominator) {
+        QByteArray tiff("II*\0\x08\0\0\0", 8);
+        const auto le16 = [&tiff](quint16 v) { tiff += char(v & 0xff), tiff += char(v >> 8); };
+        const auto le32 = [&](quint32 v) {
+            le16(v & 0xffff);
+            le16(v >> 16);
+        };
+        // IFD0: an Exif pointer to the sub-IFD at 26; the sub-IFD: ExposureTime, at 44.
+        le16(1), le16(0x8769), le16(4), le32(1), le32(26), le32(0);
+        le16(1), le16(0x829a), le16(5), le32(1), le32(44), le32(0);
+        le32(numerator), le32(denominator);
+        return QVExif::fromTiff(tiff).exposure;
+    };
+    QCOMPARE(exposure(1, 3), QString("1/3 sec."));
+    QCOMPARE(exposure(10, 25), QString("1/2 sec."));
+    QCOMPARE(exposure(13, 10), QString("1 sec."));
+    QCOMPARE(exposure(30, 1), QString("30 sec."));
+    QCOMPARE(exposure(1, 0), QString());
+
+    // An Exif pointer back to IFD0 is read once, and reads no camera values.
+    {
+        QByteArray tiff("II*\0\x08\0\0\0", 8);
+        tiff += QByteArray::fromHex("0100698704000100000008000000") + QByteArray(4, 0);
+        const QVExif exif = QVExif::fromTiff(tiff);
+        QVERIFY(exif.found);
+        QVERIFY(exif.aperture.isEmpty());
+    }
+    // An entry count past the end gives nothing, and no crash.
+    QVERIFY(QVExif::fromTiff(QByteArray("MM\0*\0\0\0\x08\xff\xff", 10)).camera.isEmpty());
+
+    // In the pane: the rows, and Show Details.
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const QString path = own.filePath("camera.jpg");
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(jpeg.left(2) + segments[1] + jpeg.mid(2));
+    }
+    QSettings().setValue("sidepane", true);
+    const auto restore = qScopeGuard([]() { QSettings().remove("sidepane"); });
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, path);
+    QVERIFY(windowView);
+    auto *pane = window.findChild<QVSidePane *>("sidePane");
+    QTRY_VERIFY(pane->isVisible());
+    const auto value = [pane](int row) {
+        return pane->findChild<QLabel *>("sidePaneValue" + QString::number(row))->text();
+    };
+    QTRY_COMPARE(value(4), QString("f/2.8"));
+    QCOMPARE(value(5), QString("1/100 sec."));
+    QCOMPARE(value(6), QString("75.0 (35mm film), 50.0 (lens)"));
+    QCOMPARE(value(7), QString("200"));
+    QCOMPARE(value(8), QString("Pattern"));
+    QCOMPARE(value(9), QString("Test Camera"));
+    QCOMPARE(value(10), QLocale().toString(QDate(2024, 6, 15), "ddd, dd MMMM yyyy"));
+    QCOMPARE(value(11), QString("14:30:05"));
+    QVERIFY(pane->findChild<QPushButton *>("sidePaneShowDetails")->isVisible());
 }
 
 int main(int argc, char *argv[])

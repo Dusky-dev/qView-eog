@@ -56,6 +56,7 @@ set(PROJECT_SOURCES
     src/qvoverlaybuttons.cpp
     src/qvfullscreentoolbar.cpp
     src/qvsidepane.cpp
+    src/qvexif.cpp
     src/qvwindowframe.cpp
     src/qvwindowplatform.cpp
     src/qvoptionsdialog.cpp
@@ -80,6 +81,7 @@ set(PROJECT_HEADERS
     src/qvoverlaybuttons.h
     src/qvfullscreentoolbar.h
     src/qvsidepane.h
+    src/qvexif.h
     src/qvwindowframe.h
     src/qvwindowplatform.h
     src/zoommath.h

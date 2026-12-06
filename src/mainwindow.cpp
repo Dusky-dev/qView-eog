@@ -4,6 +4,7 @@
 #include "ui_mainwindow.h"
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
+#include "qvexif.h"
 #include "qvrenamedialog.h"
 #include "qvwindowframe.h"
 
@@ -919,6 +920,21 @@ void MainWindow::updateSidePane()
         shown.path = details.fileInfo.absoluteFilePath();
         shown.size = details.baseImageSize;
         shown.fileSize = details.fileInfo.size();
+        // eog_metadata_sidebar_update: the camera rows from the file's EXIF data.
+        const QVExif exif = QVExif::fromFile(shown.path);
+        shown.hasMetadata = exif.found;
+        shown.aperture = exif.aperture;
+        shown.exposure = exif.exposure;
+        shown.focalLength = exif.focalLength;
+        shown.iso = exif.iso;
+        shown.metering = exif.metering;
+        shown.camera = exif.camera;
+        if (exif.taken.isValid()) {
+            // eog_exif_util_format_date: "%a, %d %B %Y" and "%X".
+            const QLocale locale;
+            shown.date = locale.toString(exif.taken.date(), "ddd, dd MMMM yyyy");
+            shown.time = locale.toString(exif.taken.time(), "HH:mm:ss");
+        }
     }
     sidePane->setDetails(shown);
 }
