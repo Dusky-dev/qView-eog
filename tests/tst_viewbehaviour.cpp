@@ -3448,8 +3448,8 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     write("QvTestrc",
           "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
           "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeTop=4\n"
-          "TitleEdgeBottom=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=34\n"
-          "ButtonWidth=40\nButtonHeight=34\nButtonSpacing=0\n");
+          "TitleEdgeBottom=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=44\n"
+          "ButtonWidth=40\nButtonHeight=44\nButtonSpacing=0\n");
     write("metadata.desktop", "[Desktop Entry]\nName=QvTest\nX-KDE-PluginInfo-Name=qvtest\n");
 
     const QByteArray oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
@@ -3478,21 +3478,21 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     bar.resize(qMax(bar.controlsMinimumWidth(), 700), 50);
     bar.show();
     QVERIFY(QTest::qWaitForWindowExposed(&bar));
-    // The bar is the strip: 34 px of title under a 4 px edge. A window sizes itself with it.
-    QTRY_COMPARE(bar.height(), 38);
-    QCOMPARE(bar.sizeHint().height(), 38);
+    // The bar is the strip: 44 px of title under a 4 px edge. A window sizes itself with it.
+    QTRY_COMPARE(bar.height(), 48);
+    QCOMPARE(bar.sizeHint().height(), 48);
     QRect right = bar.decorationButtonsRect(false);
     QVERIFY(bar.decorationButtonsRect(true).isEmpty());
-    QCOMPARE(right, QRect(bar.width() - 120, 4, 120, 34));
+    QCOMPARE(right, QRect(bar.width() - 120, 4, 120, 44));
 
     // Maximised, the theme's edges are its maximised ones (none here): the strip follows.
     bar.setMaximizedLook(true);
-    QTRY_COMPARE(bar.height(), 34);
-    QCOMPARE(bar.decorationButtonsRect(false), QRect(bar.width() - 120, 0, 120, 34));
+    QTRY_COMPARE(bar.height(), 44);
+    QCOMPARE(bar.decorationButtonsRect(false), QRect(bar.width() - 120, 0, 120, 44));
     bar.setMaximizedLook(false);
-    QTRY_COMPARE(bar.height(), 38);
+    QTRY_COMPARE(bar.height(), 48);
     right = bar.decorationButtonsRect(false);
-    QCOMPARE(right.size(), QSize(120, 34));
+    QCOMPARE(right.size(), QSize(120, 44));
     QCOMPARE(right.right(), bar.width() - 1);
     // The controls keep clear of the buttons.
     QVERIFY(bar.findChild<QToolButton *>("gearButton")->geometry().right() < right.left());
@@ -3570,7 +3570,7 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     shortBar.show();
     QVERIFY(QTest::qWaitForWindowExposed(&shortBar));
     // As high as the controls need: the field with room around it, and the buttons.
-    QTRY_VERIFY(shortBar.height() >= shortBar.zoomField()->minimumSizeHint().height() + 2);
+    QTRY_VERIFY(shortBar.height() >= shortBar.zoomField()->sizeHint().height() + 2);
     const int height = shortBar.height();
     QVERIFY(height > 16);
     QCOMPARE(shortBar.sizeHint().height(), height);

@@ -475,13 +475,10 @@ int QVZoomBar::stripHeight() const
 
 int QVZoomBar::decoratedHeight() const
 {
-    // The strip, or taller where the bar's own controls need it (a short strip, a large
-    // style): the strip is then stretched to the bar and its buttons centred in it.
-    int needed = field->minimumSizeHint().height() + 2;
-    for (const QToolButton *button : findChildren<QToolButton *>())
-        if (!button->isHidden())
-            needed = qMax(needed, button->minimumSizeHint().height());
-    return qMax(stripHeight(), needed);
+    // The strip, or the toolbar's own height where that is more (a short strip, a large style;
+    // a style may draw a squeezed field flat): the strip is then stretched to the bar and its
+    // buttons centred in it.
+    return qMax(stripHeight(), QToolBar::sizeHint().height());
 }
 
 int QVZoomBar::decorationOffset() const
