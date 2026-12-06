@@ -50,4 +50,5 @@ Each file passed a smoke test in CI: it starts and prints its version. Earlier l
 - KDE Plasma 6 on Wayland (the 1.0 Arch package): the first open at eog's size, one title bar, the right-click window menu, the KWin shadow, and moving, snapping, maximising and resizing the window.
 
 ## Not tested yet
+- New in 1.1, not yet seen on Plasma: the bar in Breeze's look (title bar colours from the colour scheme, Breeze-drawn window buttons) and rounded window corners with the KWin shadow under them.
 - The Flatpak on a desktop: where a deleted file goes, and what Open With lists.
