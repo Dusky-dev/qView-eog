@@ -23,11 +23,14 @@ If a plain launch fails, try `./@APPIMAGE@ --appimage-extract-and-run`.
 `@FLATPAK@`, sha256 `@FLATPAK_SHA256@`
 
 ```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+```bash
 flatpak install --user @FLATPAK@
 ```
 
-- Uses the KDE runtime 6.11 from Flathub, which `flatpak install` fetches if it is missing.
-- Has access to the whole file system, like Flathub's eog, so previous/next, rename and delete work on the image's folder. Deleted files go to a trash inside the sandbox, not the desktop's.
+- It uses the KDE runtime 6.11 from Flathub; add the Flathub remote first, as above.
+- It has access to the whole file system, like Flathub's eog, so previous/next, rename and delete work on the image's folder. Not tested on a desktop: a file deleted under the home folder is expected to go to a trash inside the sandbox, not the desktop's.
 
 ## Arch Linux
 
