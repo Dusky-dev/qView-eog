@@ -22,7 +22,7 @@ struct SettingDefinition
 static const SettingDefinition settingDefinitions[] = {
     // Window settings
     { SettingsManager::Setting::BgColorEnabled, true, "bgcolorenabled" },
-    { SettingsManager::Setting::BgColor, "#212121", "bgcolor" },
+    { SettingsManager::Setting::BgColor, "#000000", "bgcolor" },
     { SettingsManager::Setting::TitleBarMode, 1, "titlebarmode" },
     { SettingsManager::Setting::WindowResizeMode, 1, "windowresizemode" },
     // eog: no minimum relative to the screen (it has a fixed 360x350), and a window that would
@@ -60,7 +60,17 @@ static const SettingDefinition settingDefinitions[] = {
     { SettingsManager::Setting::AllowMimeContentDetection, false, "allowmimecontentdetection" },
     { SettingsManager::Setting::SaveRecents, true, "saverecents" },
     { SettingsManager::Setting::UpdateNotifications, false, "updatenotifications" },
-    { SettingsManager::Setting::SkipHidden, true, "skiphidden" }
+    { SettingsManager::Setting::SkipHidden, true, "skiphidden" },
+    // eog's Preferences, with eog's defaults (org.gnome.eog.gschema.xml): interpolate,
+    // extrapolate, autorotate, transparency (0 check pattern, 1 custom colour, 2 as background),
+    // trans-color, upscale and loop.
+    { SettingsManager::Setting::SmoothZoomOut, true, "smoothzoomout" },
+    { SettingsManager::Setting::SmoothZoomIn, true, "smoothzoomin" },
+    { SettingsManager::Setting::AutoRotate, true, "autorotate" },
+    { SettingsManager::Setting::TransparencyMode, 0, "transparencymode" },
+    { SettingsManager::Setting::TransparencyColor, "#000000", "transparencycolor" },
+    { SettingsManager::Setting::FullscreenUpscale, true, "fullscreenupscale" },
+    { SettingsManager::Setting::SlideshowLoop, true, "slideshowloop" }
 };
 
 // settingKeys is a file-static variable, it doesn't need to be a member
@@ -80,12 +90,24 @@ void SettingsManager::migrateFromUpstreamDefaults()
     // A step number, so a settings file already migrated by an earlier build still gets the
     // later steps.
     const int done = settings.value("eogmigration", 0).toInt();
-    if (done >= 2)
+    if (done >= 3)
         return;
 
     if (done < 1)
         migrateStep1(settings);
+    if (done < 2)
+        migrateStep2(settings);
 
+    // Step 3: the background is black, as eog's. The options dialog saves every value, so the
+    // old default #212121 is in the file of anyone who pressed OK there.
+    if (settings.value("options/bgcolor").toString().compare("#212121", Qt::CaseInsensitive) == 0)
+        settings.remove("options/bgcolor");
+
+    settings.setValue("eogmigration", 3);
+}
+
+void SettingsManager::migrateStep2(QSettings &settings)
+{
     // Step 2: F now toggles fit and Ctrl+0 is actual size, as in eog. Saved copies of the old
     // defaults would clash with them.
     settings.beginGroup("shortcuts");
@@ -103,8 +125,6 @@ void SettingsManager::migrateFromUpstreamDefaults()
                 == QStringList(QKeySequence(Qt::Key_1).toString()))
         settings.remove("actualsize");
     settings.endGroup();
-
-    settings.setValue("eogmigration", 2);
 }
 
 void SettingsManager::migrateStep1(QSettings &settings)

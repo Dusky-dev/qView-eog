@@ -102,6 +102,8 @@ signals:
 protected:
     void wheelEvent(QWheelEvent *event) override;
 
+    void drawBackground(QPainter *painter, const QRectF &rect) override;
+
     void resizeEvent(QResizeEvent *event) override;
 
     void dropEvent(QDropEvent *event) override;
@@ -144,6 +146,8 @@ private slots:
 
 private:
     void updateFilteringMode();
+    bool isSmoothingWanted() const;
+    QPixmap checkTile;
 
     // Zoom level relative to the fitted size; the scaling thresholds are expressed in it.
     qreal getZoomRelativeToFit() const;

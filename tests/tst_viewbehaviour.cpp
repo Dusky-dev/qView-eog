@@ -2,6 +2,9 @@
 #include <QtTest>
 #include <QGraphicsPixmapItem>
 #include <QImage>
+#include <QBuffer>
+#include <QSaveFile>
+#include <QMimeDatabase>
 #include <QScrollBar>
 #include <QRandomGenerator>
 #include <QTemporaryDir>
@@ -18,6 +21,14 @@
 #include "qvzoombar.h"
 #include "qvinfodialog.h"
 #include "qvwelcomedialog.h"
+#include "qvoptionsdialog.h"
+#include "qvexif.h"
+#include "qvsidepane.h"
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QListWidget>
+#include <QPushButton>
+#include <QRadioButton>
 #include "qvwindowframe.h"
 #include "qvwindowplatform.h"
 #include "actionmanager.h"
@@ -27,6 +38,7 @@
 #include <QMenu>
 #include <QToolButton>
 #include <QToolTip>
+#include <QTimer>
 
 // Sorts first: the Open With menus show only 10 apps.
 static const QString fakeViewerName = QStringLiteral("0 qeog test viewer");
@@ -86,6 +98,7 @@ private slots:
     void mainWindowZoomBar();
     void mainWindowZoomBarKeys();
     void zoomBarWindowControls();
+    void zoomBarKwinButtonLayout();
     void windowFrameEdges();
     void windowFrameLayout();
     void windowFrameStates();
@@ -96,6 +109,19 @@ private slots:
     void newWindowShowsAfterFailedLoad_data();
     void newWindowShowsAfterFailedLoad();
     void newWindowWelcomeDialog();
+    void overlayButtonsLikeEog();
+    void overlayButtonsFade();
+    void overlayButtonsWithoutImage();
+    void overlayButtonsOneImage();
+    void smoothingFollowsZoomDirection();
+    void automaticOrientation();
+    void slideshowLoopSequence();
+    void transparentPartsLikeEog();
+    void preferencesLikeEog();
+    void reloadsWhenFileChangesOnDisk();
+    void fullscreenToolbarLikeEog();
+    void sidePaneLikeEog();
+    void sidePaneExifLikeEog();
 
 private:
     bool load(const QString &path);
@@ -555,7 +581,7 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
         QCOMPARE(settings.value("shortcuts/zoomout").toStringList(), QStringList{ "Z" });
         QVERIFY(!settings.contains("shortcuts/mirror"));
         QVERIFY(!settings.contains("shortcuts/resetzoom"));
-        QCOMPARE(settings.value("eogmigration").toInt(), 2);
+        QCOMPARE(settings.value("eogmigration").toInt(), 3);
 
         // Runs once: a value set afterwards is left alone.
         settings.setValue("options/scalefactor", 25);
@@ -579,8 +605,29 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
         QCOMPARE(settings.value("shortcuts/resetzoom").toStringList(), QStringList{ "R" });
         QVERIFY(!settings.contains("shortcuts/actualsize"));
         QCOMPARE(settings.value("options/scalefactor").toInt(), 25);
-        QCOMPARE(settings.value("eogmigration").toInt(), 2);
+        QCOMPARE(settings.value("eogmigration").toInt(), 3);
     }
+    // Step 3: the old default background is dropped (eog's black is the default now); a colour
+    // the user chose is kept. A file at step 2 gets only step 3.
+    {
+        QSettings settings;
+        settings.setValue("eogmigration", 2);
+        settings.setValue("options/bgcolor", "#212121");
+        settings.setValue("shortcuts/mirror", QStringList{ "F" }); // a choice made after step 2
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    {
+        QSettings settings;
+        QVERIFY(!settings.contains("options/bgcolor"));
+        QCOMPARE(settings.value("shortcuts/mirror").toStringList(), QStringList{ "F" });
+        QCOMPARE(settings.value("eogmigration").toInt(), 3);
+        settings.setValue("eogmigration", 2);
+        settings.setValue("options/bgcolor", "#336699");
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    QCOMPARE(QSettings().value("options/bgcolor").toString(), QString("#336699"));
+    QSettings().remove("options/bgcolor");
+    QSettings().remove("shortcuts/mirror");
     QSettings().remove("options/scalefactor");
     QSettings().remove("shortcuts/zoomout");
     QSettings().remove("shortcuts/resetzoom");
@@ -718,6 +765,19 @@ void ViewBehaviourTests::fullscreenEnlargesSmallImage()
     window.toggleFullScreen();
     QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
     QTRY_COMPARE(windowView->getZoomLevel(), 1.0);
+
+    // eog's "Expand images to fit screen" off: fullscreen keeps it at 100%.
+    QSettings().setValue("options/fullscreenupscale", false);
+    qvApp->getSettingsManager().loadSettings();
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QTest::qWait(200);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    verifyFittedAndCentred(windowView);
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QSettings().remove("options/fullscreenupscale");
+    qvApp->getSettingsManager().loadSettings();
     window.close();
 }
 
@@ -1274,7 +1334,8 @@ void ViewBehaviourTests::zoomBarControls()
                                 : action->data().toStringList().value(0));
     }
     QCOMPARE(keys,
-             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "options", "about" }));
+             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "show", "options",
+                           "about" }));
 
     // Nothing in the bar takes focus except the field, on click.
     for (QToolButton *button : bar.findChildren<QToolButton *>()) {
@@ -1574,6 +1635,112 @@ void ViewBehaviourTests::zoomBarWindowControls()
     // QToolBar hides an action's widget at its next layout.
     QTRY_VERIFY(bar.findChild<QToolButton *>("closeButton")->isHidden());
     QTRY_VERIFY(label->isHidden());
+}
+
+void ViewBehaviourTests::zoomBarKwinButtonLayout()
+{
+    // Under Plasma the window buttons go where KWin puts its own ([org.kde.kdecoration2]
+    // ButtonsOnLeft and ButtonsOnRight in kwinrc, "MS" and "HIAX" by default). Only minimise,
+    // maximise and close exist in the bar.
+    using Layout = QPair<QString, QString>;
+    QCOMPARE(QVZoomBar::kwinButtonLayout(QString()), Layout(QString(), "IAX"));
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const auto kwinrc = [&own](const QByteArray &text) {
+        const QString path = own.filePath("kwinrc");
+        QFile file(path);
+        file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        file.write(text);
+        return path;
+    };
+    QCOMPARE(QVZoomBar::kwinButtonLayout(kwinrc("[Windows]\nBorderless=false\n")),
+             Layout(QString(), "IAX"));
+    QCOMPARE(QVZoomBar::kwinButtonLayout(
+                     kwinrc("[org.kde.kdecoration2]\nButtonsOnLeft=XAI\nButtonsOnRight=MSH\n")),
+             Layout("XAI", QString()));
+    // Unknown codes and spacers are skipped; a button named twice stays on the left.
+    QCOMPARE(QVZoomBar::kwinButtonLayout(kwinrc("[org.kde.kdecoration2]\nButtonsOnLeft=X_M\n"
+                                                "ButtonsOnRight=FBLIAX\n")),
+             Layout("X", "IA"));
+    QCOMPARE(QVZoomBar::kwinButtonLayout(
+                     kwinrc("[org.kde.kdecoration2]\nButtonsOnLeft=\nButtonsOnRight=\n")),
+             Layout(QString(), QString()));
+
+    QVZoomBar bar(view, nullptr);
+    bar.setWindowControls(true);
+    bar.setMaximizedLook(true);
+    bar.setWindowButtonLayout("XA", "I");
+    bar.setTitle("a.png");
+    bar.resize(bar.controlsMinimumWidth() + 100, bar.sizeHint().height());
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+    const auto names = [&bar]() {
+        QList<QWidget *> shown;
+        for (QWidget *child : bar.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+            if (child->isVisible() && child->objectName() != "qt_toolbar_ext_button")
+                shown.append(child);
+        std::sort(shown.begin(), shown.end(),
+                  [](QWidget *a, QWidget *b) { return a->x() < b->x(); });
+        QStringList list;
+        for (QWidget *child : shown)
+            list << (QString(child->metaObject()->className()) == "QToolBarSeparator"
+                             ? QString("separator")
+                             : child->objectName());
+        return list;
+    };
+    QTRY_COMPARE(names(),
+                 QStringList({ "closeButton", "maximizeButton", "separator", "zoomOutButton",
+                               "zoomField", "zoomInButton", "titleLabel", "fullscreenButton",
+                               "gearButton", "separator", "minimizeButton" }));
+    // Made again, the buttons keep working and the maximised look.
+    auto *maximize = bar.findChild<QToolButton *>("maximizeButton");
+    QCOMPARE(maximize->toolTip(), QString("Restore"));
+    QSignalSpy closeSpy(&bar, &QVZoomBar::closeRequested);
+    QSignalSpy minimizeSpy(&bar, &QVZoomBar::minimizeRequested);
+    QTest::mouseClick(bar.findChild<QToolButton *>("closeButton"), Qt::LeftButton);
+    QTest::mouseClick(bar.findChild<QToolButton *>("minimizeButton"), Qt::LeftButton);
+    QCOMPARE(closeSpy.count(), 1);
+    QCOMPARE(minimizeSpy.count(), 1);
+    QCOMPARE(bar.findChildren<QToolButton *>("closeButton").size(), 1);
+
+    // No buttons at all: no separators either.
+    bar.setWindowButtonLayout(QString(), QString());
+    QTRY_COMPARE(names(),
+                 QStringList({ "zoomOutButton", "zoomField", "zoomInButton", "titleLabel",
+                               "fullscreenButton", "gearButton" }));
+    bar.setMaximizedLook(false);
+
+    // A window under Plasma reads the user's kwinrc when it opens.
+    const QByteArray oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+    const auto restoreDesktop = qScopeGuard([&oldDesktop]() {
+        qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+        QFile::remove(QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("kwinrc"));
+    });
+    qputenv("XDG_CURRENT_DESKTOP", "KDE");
+    {
+        QFile file(QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("kwinrc"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[org.kde.kdecoration2]\nButtonsOnLeft=XI\nButtonsOnRight=\n");
+    }
+    const QPair<QString, QString> expected("XI", QString());
+    QCOMPARE(QVZoomBar::windowButtonLayout(), expected);
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVERIFY(openInActiveWindow(window, smallPath));
+    auto *windowBar = window.findChild<QVZoomBar *>("zoomBar");
+    QVERIFY(windowBar && windowBar->hasWindowControls());
+    auto *windowClose = windowBar->findChild<QToolButton *>("closeButton");
+    auto *windowMinimize = windowBar->findChild<QToolButton *>("minimizeButton");
+    QVERIFY(windowClose && windowMinimize);
+    QVERIFY(!windowBar->findChild<QToolButton *>("maximizeButton"));
+    QTRY_VERIFY(windowClose->isVisible());
+    QVERIFY(windowClose->x() < windowMinimize->x());
+    QVERIFY(windowMinimize->x() < windowBar->findChild<QToolButton *>("zoomOutButton")->x());
+    // No maximise button: maximising still works, by the window manager.
+    window.showMaximized();
+    QTRY_VERIFY(window.isMaximized());
+    window.showNormal();
 }
 
 void ViewBehaviourTests::windowFrameEdges()
@@ -1909,6 +2076,890 @@ void ViewBehaviourTests::newWindowWelcomeDialog()
 
     settings.setValue("firstlaunch", true);
     w->close();
+}
+
+// eog_scroll_view's overlay: previous/next at the side edges, the rotate pair at the bottom,
+// 12 px from the edges, shown on pointer movement and acting through the window's actions.
+static QToolButton *overlayButton(MainWindow &window, const char *name)
+{
+    return window.findChild<QToolButton *>(QString::fromLatin1(name));
+}
+
+static void movePointer(QVGraphicsView *windowView, const QPoint &pos)
+{
+    QMouseEvent move(QEvent::MouseMove, QPointF(pos),
+                     QPointF(windowView->viewport()->mapToGlobal(pos)), Qt::NoButton, Qt::NoButton,
+                     Qt::NoModifier);
+    QApplication::sendEvent(windowView->viewport(), &move);
+}
+
+void ViewBehaviourTests::overlayButtonsLikeEog()
+{
+    // A folder of its own: other tests add files next to large.png.
+    QTemporaryDir pairDir;
+    QVERIFY(pairDir.isValid());
+    QVERIFY(QFile::copy(largePath, pairDir.filePath("a.png")));
+    QVERIFY(QFile::copy(smallPath, pairDir.filePath("b.png")));
+
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.resize(900, 700);
+    QVGraphicsView *windowView = openInActiveWindow(window, pairDir.filePath("a.png"));
+    QVERIFY(windowView);
+
+    auto *previous = overlayButton(window, "overlayPrevious");
+    auto *next = overlayButton(window, "overlayNext");
+    auto *rotateLeft = overlayButton(window, "overlayRotateLeft");
+    auto *rotateRight = overlayButton(window, "overlayRotateRight");
+    QVERIFY(previous && next && rotateLeft && rotateRight);
+
+    // Hidden until the pointer moves over the image; plain moves need mouse tracking.
+    QVERIFY(windowView->viewport()->hasMouseTracking());
+    QVERIFY(!previous->isVisible() && !next->isVisible() && !rotateLeft->isVisible());
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(previous->isVisible() && next->isVisible() && rotateLeft->isVisible()
+                && rotateRight->isVisible());
+
+    // Measured from eog 50.4: 44 x 40 buttons, 12 px from the edges, the pair centred.
+    const QRect viewport = windowView->viewport()->geometry();
+    const auto rectIn = [windowView](QWidget *button) {
+        return QRect(button->mapTo(windowView, QPoint(0, 0)), button->size());
+    };
+    const QRect previousRect = rectIn(previous);
+    const QRect nextRect = rectIn(next);
+    const QRect leftRect = rectIn(rotateLeft);
+    const QRect rightRect = rectIn(rotateRight);
+    QCOMPARE(previousRect.size(), QSize(44, 40));
+    QCOMPARE(nextRect.size(), QSize(44, 40));
+    QCOMPARE(leftRect.size(), QSize(44, 40));
+    QCOMPARE(rightRect.size(), QSize(44, 40));
+    QCOMPARE(previousRect.left(), viewport.left() + 12);
+    QCOMPARE(nextRect.right(), viewport.right() - 12);
+    QVERIFY(qAbs(previousRect.center().y() - viewport.center().y()) <= 1);
+    QCOMPARE(nextRect.center().y(), previousRect.center().y());
+    QCOMPARE(leftRect.bottom(), viewport.bottom() - 12);
+    QCOMPARE(rightRect.left(), leftRect.right() + 1);
+    QVERIFY(qAbs((leftRect.left() + rightRect.right()) / 2 - viewport.center().x()) <= 1);
+
+    // Zooming and panning the image leaves them where they are.
+    windowView->setZoomLevel(1.0);
+    windowView->horizontalScrollBar()->setValue(windowView->horizontalScrollBar()->value() + 300);
+    windowView->verticalScrollBar()->setValue(windowView->verticalScrollBar()->value() + 200);
+    QCoreApplication::processEvents();
+    QCOMPARE(rectIn(previous), previousRect);
+    QCOMPARE(rectIn(next), nextRect);
+    QCOMPARE(rectIn(rotateLeft), leftRect);
+
+    // They follow the window's size.
+    window.resize(1000, 760);
+    QTRY_COMPARE(rectIn(next).right(), windowView->viewport()->geometry().right() - 12);
+
+    // Rotate right turns the image a quarter (4000 x 3000 becomes 3000 x 4000).
+    rotateRight->click();
+    QTRY_COMPARE(windowView->getCurrentFileDetails().loadedPixmapSize, QSize(3000, 4000));
+    rotateLeft->click();
+    QTRY_COMPARE(windowView->getCurrentFileDetails().loadedPixmapSize, QSize(4000, 3000));
+
+    // Next and previous go through the folder (a.png, b.png).
+    QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
+    next->click();
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.fileName(), QString("b.png"));
+    spy.clear();
+    previous->click();
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.fileName(), QString("a.png"));
+
+    // They never take the keyboard focus, and the window's keys still work while they are
+    // shown (their actions are not a second, clashing copy of the shortcuts).
+    QCOMPARE(previous->focusPolicy(), Qt::NoFocus);
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(next->isVisible());
+    spy.clear();
+    QTest::keyClick(&window, Qt::Key_Right);
+    QTRY_VERIFY(!spy.isEmpty());
+    QCOMPARE(windowView->getCurrentFileDetails().fileInfo.fileName(), QString("b.png"));
+}
+
+void ViewBehaviourTests::overlayButtonsFade()
+{
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.resize(900, 700);
+    QVGraphicsView *windowView = openInActiveWindow(window, largePath);
+    QVERIFY(windowView);
+    auto *next = overlayButton(window, "overlayNext");
+    QVERIFY(next);
+    auto *hideTimer = window.findChild<QTimer *>("overlayHideTimer");
+    QVERIFY(hideTimer);
+    // Nothing runs while they are hidden.
+    QVERIFY(!hideTimer->isActive());
+
+    // eog's OVERLAY_FADE_OUT_TIMEOUT_MS: 2 s after the last movement, then a 1 s fade.
+    QCOMPARE(hideTimer->interval(), 2000);
+    QElapsedTimer clock;
+    movePointer(windowView, QPoint(300, 300));
+    clock.start();
+    QTRY_VERIFY(next->isVisible());
+    QVERIFY(hideTimer->isActive());
+    QTRY_VERIFY_WITH_TIMEOUT(!next->isVisible(), 5000);
+    QVERIFY(clock.elapsed() >= 2900);
+    QVERIFY(!hideTimer->isActive());
+
+    // A move during the fade brings them back for another two seconds.
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(next->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!hideTimer->isActive(), 3000); // fading out now
+    QVERIFY(next->isVisible());
+    movePointer(windowView, QPoint(310, 300));
+    QVERIFY(hideTimer->isActive());
+    QTest::qWait(1500);
+    QVERIFY(next->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!next->isVisible(), 5000);
+
+    // The pointer on a button keeps them; leaving it starts the wait again.
+    movePointer(windowView, QPoint(300, 300));
+    QTRY_VERIFY(next->isVisible());
+    QEvent enter(QEvent::Enter);
+    QApplication::sendEvent(next, &enter);
+    QVERIFY(!hideTimer->isActive());
+    QTest::qWait(3200);
+    QVERIFY(next->isVisible());
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(next, &leave);
+    QVERIFY(hideTimer->isActive());
+    QTRY_VERIFY_WITH_TIMEOUT(!next->isVisible(), 5000);
+}
+
+void ViewBehaviourTests::overlayButtonsWithoutImage()
+{
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.disableActions();
+    for (const char *name :
+         { "overlayPrevious", "overlayNext", "overlayRotateLeft", "overlayRotateRight" }) {
+        auto *button = overlayButton(window, name);
+        QVERIFY2(button, name);
+        QVERIFY2(!button->isEnabled(), name);
+    }
+}
+
+// eog disables previous/next with one image in the folder, and enables them when a second
+// one appears.
+void ViewBehaviourTests::overlayButtonsOneImage()
+{
+    QTemporaryDir oneDir;
+    QVERIFY(oneDir.isValid());
+    QImage image(300, 200, QImage::Format_RGB32);
+    image.fill(Qt::darkGreen);
+    QVERIFY(image.save(oneDir.filePath("only.png")));
+
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, oneDir.filePath("only.png"));
+    QVERIFY(windowView);
+    auto *previous = overlayButton(window, "overlayPrevious");
+    auto *next = overlayButton(window, "overlayNext");
+    auto *rotateRight = overlayButton(window, "overlayRotateRight");
+    QVERIFY(previous && next && rotateRight);
+    QTRY_VERIFY(rotateRight->isEnabled());
+    QVERIFY(!previous->isEnabled());
+    QVERIFY(!next->isEnabled());
+
+    QVERIFY(image.save(oneDir.filePath("second.png")));
+    QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 5000);
+    QVERIFY(previous->isEnabled());
+}
+
+// Whether the image's part of the viewport has any grey: a black and white checker drawn
+// without smoothing has none.
+static bool hasGrey(QVGraphicsView *view, const QRectF &imageRect)
+{
+    const QImage shot = view->viewport()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    const qreal dpr = shot.devicePixelRatio();
+    const QRect area = imageRect.toAlignedRect()
+                               .adjusted(2, 2, -2, -2)
+                               .intersected(QRect(0, 0, int(shot.width() / dpr) - 2,
+                                                  int(shot.height() / dpr) - 2));
+    for (int y = area.top(); y < area.bottom(); y += 3) {
+        for (int x = area.left(); x < area.right(); x += 3) {
+            const int grey = qGray(shot.pixel(int(x * dpr), int(y * dpr)));
+            if (grey > 20 && grey < 235)
+                return true;
+        }
+    }
+    return false;
+}
+
+void ViewBehaviourTests::smoothingFollowsZoomDirection()
+{
+    // eog's "Smooth images when zoomed in" and "... zoomed out" (interpolate and extrapolate).
+    QTemporaryDir own;
+    QImage checker(300, 300, QImage::Format_RGB32);
+    for (int y = 0; y < checker.height(); ++y)
+        for (int x = 0; x < checker.width(); ++x)
+            checker.setPixel(x, y, (x + y) % 2 ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+    const QString path = own.filePath("checker.png");
+    QVERIFY(checker.save(path));
+    QVERIFY(load(path));
+
+    const auto set = [](bool in, bool out) {
+        QSettings().setValue("options/smoothzoomin", in);
+        QSettings().setValue("options/smoothzoomout", out);
+        qvApp->getSettingsManager().loadSettings();
+    };
+    const auto greyAt = [this](qreal level) {
+        view->setZoomLevel(level);
+        QTest::qWait(150); // the expensive rescale runs 50 ms after a zoom
+        return hasGrey(view, imageRectInViewport());
+    };
+
+    set(false, true);
+    QVERIFY(!greyAt(3.0));
+    QVERIFY(greyAt(0.5));
+
+    set(true, false);
+    QVERIFY(greyAt(3.0));
+    QVERIFY(!greyAt(0.5));
+
+    // At exactly 100% nothing is smoothed (without display scaling; with it, eog smooths).
+    set(false, false);
+    QCOMPARE(greyAt(1.0), !qFuzzyCompare(view->devicePixelRatioF(), 1.0));
+    set(true, true);
+    if (qFuzzyCompare(view->devicePixelRatioF(), 1.0))
+        QVERIFY(!greyAt(1.0));
+
+    QSettings().remove("options/smoothzoomin");
+    QSettings().remove("options/smoothzoomout");
+    qvApp->getSettingsManager().loadSettings();
+}
+
+void ViewBehaviourTests::automaticOrientation()
+{
+    // eog's "Automatic orientation": the EXIF orientation is followed, and turning it off shows
+    // the stored pixels at once (the cached copy is not reused).
+    QTemporaryDir own;
+    const QString path = own.filePath("rotated.jpg");
+    QImage stored(40, 20, QImage::Format_RGB32);
+    stored.fill(Qt::red);
+    QByteArray jpeg;
+    {
+        QBuffer buffer(&jpeg);
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(stored.save(&buffer, "JPG"));
+    }
+    // Qt's writer turns the pixels rather than tagging them, so add an EXIF segment by hand:
+    // a little-endian TIFF header and one entry, Orientation (0x0112) = 6, "rotate 90".
+    const QByteArray exif = QByteArray::fromHex("ffe10022"
+                                                "457869660000"
+                                                "49492a0008000000"
+                                                "0100"
+                                                "120103000100000006000000"
+                                                "00000000");
+    jpeg.insert(2, exif);
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(jpeg);
+    file.close();
+
+    QVERIFY(load(path));
+    QCOMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(20, 40));
+
+    QSettings().setValue("options/autorotate", false);
+    qvApp->getSettingsManager().loadSettings();
+    QTRY_COMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(40, 20));
+
+    QSettings().remove("options/autorotate");
+    qvApp->getSettingsManager().loadSettings();
+    QTRY_COMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(20, 40));
+}
+
+void ViewBehaviourTests::slideshowLoopSequence()
+{
+    // eog's "Loop sequence": on (the default) the slideshow wraps round; off, it stops at the
+    // last image. Plain next/previous wrap either way (eog's gallery always wraps).
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    for (const char *name : { "a.png", "b.png", "c.png" }) {
+        QImage image(300, 200, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(own.filePath(name)));
+    }
+    QSettings().setValue("options/slideshowtimer", 0.1);
+    QSettings().setValue("options/slideshowloop", false);
+    qvApp->getSettingsManager().loadSettings();
+    const auto restore = qScopeGuard([]() {
+        QSettings().remove("options/slideshowtimer");
+        QSettings().remove("options/slideshowloop");
+        qvApp->getSettingsManager().loadSettings();
+    });
+
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, own.filePath("a.png"));
+    QVERIFY(windowView);
+    const auto shown = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.fileName();
+    };
+    const auto running = [&window]() {
+        const auto clones = qvApp->getActionManager().getAllClonesOfAction("slideshow", &window);
+        return !clones.isEmpty() && clones.first()->text() == MainWindow::tr("Stop S&lideshow");
+    };
+
+    window.toggleSlideshow();
+    QVERIFY(running());
+    QTRY_COMPARE(shown(), QString("c.png"));
+    QTRY_VERIFY(!running());
+    QTest::qWait(400);
+    QCOMPARE(shown(), QString("c.png"));
+
+    // Next still wraps round.
+    window.nextFile();
+    QTRY_COMPARE(shown(), QString("a.png"));
+
+    // Loop on: the slideshow goes past the end.
+    QSettings().setValue("options/slideshowloop", true);
+    qvApp->getSettingsManager().loadSettings();
+    window.lastFile();
+    QTRY_COMPARE(shown(), QString("c.png"));
+    window.toggleSlideshow();
+    QTRY_COMPARE(shown(), QString("a.png"));
+    QVERIFY(running());
+    window.toggleSlideshow();
+}
+
+void ViewBehaviourTests::transparentPartsLikeEog()
+{
+    // eog's "Transparent Parts": a check pattern by default (8 px squares of #808080 and
+    // #cccccc from the image's corner, in screen pixels), a custom colour, or the background.
+    QTemporaryDir own;
+    QImage clear(400, 300, QImage::Format_ARGB32);
+    clear.fill(Qt::transparent);
+    const QString path = own.filePath("clear.png");
+    QVERIFY(clear.save(path));
+    QVERIFY(load(path));
+    QVERIFY(view->getCurrentFileDetails().hasAlpha);
+
+    const auto pixelAt = [this](QPointF offset) {
+        const QImage shot =
+                view->viewport()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const QPointF point = imageRectInViewport().topLeft() + offset;
+        return QColor(shot.pixel((point * shot.devicePixelRatio()).toPoint()));
+    };
+    QCOMPARE(pixelAt({ 3.5, 3.5 }), QColor(0x80, 0x80, 0x80));
+    QCOMPARE(pixelAt({ 11.5, 3.5 }), QColor(0xcc, 0xcc, 0xcc));
+    QCOMPARE(pixelAt({ 11.5, 11.5 }), QColor(0x80, 0x80, 0x80));
+    // Screen pixels: the same squares at 300%.
+    // Screen pixels: the same 8 px squares at 300%, counted from the image's corner (now off
+    // the top left of the view).
+    view->setZoomLevel(3.0);
+    QTest::qWait(100);
+    const QPointF corner = imageRectInViewport().topLeft();
+    QVERIFY(corner.x() < 0 && corner.y() < 0);
+    const int column = int(std::ceil(-corner.x() / 8)) + 2;
+    const int row = int(std::ceil(-corner.y() / 8)) + 2;
+    const auto square = [](int i, int j) {
+        return (i + j) % 2 ? QColor(0xcc, 0xcc, 0xcc) : QColor(0x80, 0x80, 0x80);
+    };
+    QCOMPARE(pixelAt({ column * 8 + 3.5, row * 8 + 3.5 }), square(column, row));
+    QCOMPARE(pixelAt({ (column + 1) * 8 + 3.5, row * 8 + 3.5 }), square(column + 1, row));
+
+    QSettings().setValue("options/transparencymode", 1);
+    QSettings().setValue("options/transparencycolor", "#ff0000");
+    qvApp->getSettingsManager().loadSettings();
+    QCOMPARE(pixelAt({ 11.5, 3.5 }), QColor(Qt::red));
+
+    QSettings().setValue("options/transparencymode", 2);
+    qvApp->getSettingsManager().loadSettings();
+    QVERIFY(pixelAt({ 3.5, 3.5 }) != QColor(0x80, 0x80, 0x80));
+    QVERIFY(pixelAt({ 11.5, 3.5 }) != QColor(0xcc, 0xcc, 0xcc));
+    QVERIFY(pixelAt({ 11.5, 3.5 }) != QColor(Qt::red));
+
+    QSettings().remove("options/transparencymode");
+    QSettings().remove("options/transparencycolor");
+    qvApp->getSettingsManager().loadSettings();
+
+    // An opaque image has no pattern behind it.
+    QVERIFY(load(smallPath));
+    QVERIFY(!view->getCurrentFileDetails().hasAlpha);
+}
+
+void ViewBehaviourTests::preferencesLikeEog()
+{
+    // eog's Preferences: the Image View and Slideshow pages first, with eog's controls and
+    // defaults; qtEog's own pages follow.
+    QSettings().remove("optionspage");
+    auto *dialog = new QVOptionsDialog();
+    dialog->setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto cleanupDialog = qScopeGuard([dialog]() { delete dialog; });
+    dialog->show();
+    QVERIFY(QTest::qWaitForWindowExposed(dialog));
+
+    auto *categories = dialog->findChild<QListWidget *>("categoryList");
+    QVERIFY(categories);
+    QCOMPARE(categories->item(0)->text(), QString("Image View"));
+    QCOMPARE(categories->item(1)->text(), QString("Slideshow"));
+    QCOMPARE(categories->currentRow(), 0);
+    if (!qEnvironmentVariableIsEmpty("QTEOG_SHOT_DIR"))
+        dialog->grab().save(qEnvironmentVariable("QTEOG_SHOT_DIR") + "/preferences.png");
+
+    const auto checkbox = [dialog](const QString &text) -> QCheckBox * {
+        for (auto *box : dialog->findChildren<QCheckBox *>())
+            if (box->text() == text)
+                return box;
+        return nullptr;
+    };
+    const auto radio = [dialog](const QString &text) -> QRadioButton * {
+        for (auto *button : dialog->findChildren<QRadioButton *>())
+            if (button->text() == text)
+                return button;
+        return nullptr;
+    };
+    QWidget *imageView = dialog->findChild<QWidget *>("eogImageView");
+    QVERIFY(imageView);
+    for (const char *text :
+         { "Smooth images when zoomed &out", "Smooth images when zoomed &in",
+           "&Automatic orientation", "E&xpand images to fit screen", "As custom color:" }) {
+        QCheckBox *box = checkbox(text);
+        QVERIFY2(box, text);
+        QVERIFY2(imageView->isAncestorOf(box), text);
+        QVERIFY2(box->isChecked(), text); // eog's defaults
+    }
+    QVERIFY(radio("As check &pattern")->isChecked());
+    QVERIFY(!radio("As custom c&olor:")->isChecked());
+    QVERIFY(dialog->findChild<QWidget *>("eogSlideshow")->isAncestorOf(checkbox("&Loop sequence")));
+    QVERIFY(checkbox("&Loop sequence")->isChecked());
+    QCOMPARE(dialog->findChild<QPushButton *>("bgColorButton")->text(), QString("#000000"));
+
+    // Saved with OK.
+    checkbox("Smooth images when zoomed &in")->click();
+    radio("As &background")->click();
+    checkbox("&Loop sequence")->click();
+    auto *buttons = dialog->findChild<QDialogButtonBox *>("buttonBox");
+    buttons->button(QDialogButtonBox::Ok)->click();
+    QCOMPARE(QSettings().value("options/smoothzoomin").toBool(), false);
+    QCOMPARE(QSettings().value("options/transparencymode").toInt(), 2);
+    QCOMPARE(QSettings().value("options/slideshowloop").toBool(), false);
+    QCOMPARE(qvApp->getSettingsManager().getInt(SettingsManager::Setting::TransparencyMode), 2);
+
+    // OK saves every option and shortcut; leave the defaults for the other tests.
+    QSettings().remove("options");
+    QSettings().remove("shortcuts");
+    qvApp->getSettingsManager().loadSettings();
+    qvApp->getShortcutManager().updateShortcuts();
+}
+
+// BMP: the size of the file depends only on the image size, so a same-size rewrite is possible.
+static QByteArray imageBytes(const QSize &size, const QColor &colour)
+{
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(colour);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "BMP");
+    return bytes;
+}
+
+void ViewBehaviourTests::reloadsWhenFileChangesOnDisk()
+{
+    // eog's image_file_changed_cb: an image another program changes is read again and shown
+    // afresh (eog asks first only when the image has unsaved edits, which qtEog has none of).
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const QString path = own.filePath("changing.bmp");
+    QVERIFY(own.isValid());
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(300, 200), Qt::darkGreen));
+    }
+    // A neighbour, so a removal would show something else.
+    {
+        QFile file(own.filePath("other.bmp"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(50, 50), Qt::black));
+    }
+    QVERIFY(load(path));
+    const auto size = [this]() { return view->getCurrentFileDetails().loadedPixmapSize; };
+    const auto shownName = [this]() { return view->getCurrentFileDetails().fileInfo.fileName(); };
+    const auto writeInPlace = [&path](const QByteArray &bytes) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(bytes);
+    };
+
+    // Written in place.
+    writeInPlace(imageBytes(QSize(320, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(320, 200));
+    QVERIFY(view->isFitted());
+
+    // Replaced (written to a copy, renamed over), as many editors save.
+    {
+        QSaveFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(340, 200), Qt::darkGreen));
+        QVERIFY(file.commit());
+    }
+    QTRY_COMPARE(size(), QSize(340, 200));
+    // And again: the watch follows the new file.
+    {
+        QSaveFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(360, 200), Qt::darkGreen));
+        QVERIFY(file.commit());
+    }
+    QTRY_COMPARE(size(), QSize(360, 200));
+
+    // The same size, new pixels (not the cached copy).
+    const qint64 before = QFileInfo(path).size();
+    writeInPlace(imageBytes(QSize(360, 200), Qt::darkBlue));
+    QCOMPARE(QFileInfo(path).size(), before);
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(5),
+                                 QFileDevice::FileModificationTime));
+    }
+    QTRY_COMPARE(QColor(view->getLoadedPixmap().toImage().pixel(10, 10)), QColor(Qt::darkBlue));
+
+    // Caught half-written: the error shows, and the finished file replaces it.
+    writeInPlace("not an image yet");
+    QTRY_VERIFY(view->getCurrentFileDetails().errorData.hasError);
+    QCOMPARE(shownName(), QString("changing.bmp"));
+    writeInPlace(imageBytes(QSize(380, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(380, 200));
+    QVERIFY(!view->getCurrentFileDetails().errorData.hasError);
+
+    // Deleted and written again at once: still this file, read afresh.
+    QVERIFY(QFile::remove(path));
+    writeInPlace(imageBytes(QSize(400, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(400, 200));
+    QCOMPARE(shownName(), QString("changing.bmp"));
+
+    // A change of attributes only is not a reload.
+    QTest::qWait(400);
+    QSignalSpy spy(view, &QVGraphicsView::fileChanged);
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup));
+    QTest::qWait(700);
+    QCOMPARE(spy.count(), 0);
+
+    // Still watched after all that.
+    writeInPlace(imageBytes(QSize(420, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(420, 200));
+}
+
+void ViewBehaviourTests::fullscreenToolbarLikeEog()
+{
+    // eog's fullscreen popup: in fullscreen only, the top 5 px of the screen bring a toolbar
+    // down; it goes 2 s after the pointer last moved (not while the pointer is on it), and
+    // the pointer is hidden with it.
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    for (const char *name : { "a.png", "b.png", "c.png" }) {
+        QImage image(300, 200, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(own.filePath(name)));
+    }
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, own.filePath("a.png"));
+    QVERIFY(windowView);
+    auto *toolbar = window.findChild<QFrame *>("fullscreenToolbar");
+    QVERIFY(toolbar);
+    QCOMPARE(toolbar->parentWidget(), windowView);
+    const auto button = [&window](const char *name) {
+        return window.findChild<QToolButton *>(name);
+    };
+    const auto shownName = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.fileName();
+    };
+    auto *hideTimer = toolbar->findChild<QTimer *>("fullscreenHideTimer");
+    QVERIFY(hideTimer);
+
+    // Not in a window.
+    movePointer(windowView, QPoint(300, 2));
+    QTest::qWait(300);
+    QVERIFY(!toolbar->isVisible());
+
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QVERIFY(!toolbar->isVisible());
+    // Below the top 5 px: nothing.
+    movePointer(windowView, QPoint(300, 5));
+    QTest::qWait(300);
+    QVERIFY(!toolbar->isVisible());
+    // In them: it slides down across the top.
+    movePointer(windowView, QPoint(300, 4));
+    QTRY_VERIFY(toolbar->isVisible());
+    QTRY_COMPARE(toolbar->pos(), QPoint(0, 0));
+    QCOMPARE(toolbar->width(), windowView->width());
+    if (!qEnvironmentVariableIsEmpty("QTEOG_SHOT_DIR"))
+        window.grab().save(qEnvironmentVariable("QTEOG_SHOT_DIR") + "/fullscreen-toolbar.png");
+
+    // eog's buttons, through the window's actions.
+    for (const char *name :
+         { "fullscreenFirst", "fullscreenPrevious", "fullscreenNext", "fullscreenLast",
+           "fullscreenZoomIn", "fullscreenZoomOut", "fullscreenNormalSize", "fullscreenBestFit",
+           "fullscreenRotateLeft", "fullscreenRotateRight", "fullscreenPause", "fullscreenLeave" })
+        QVERIFY2(button(name) && button(name)->isVisible(), name);
+    QVERIFY(button("fullscreenLeave")->x() + button("fullscreenLeave")->width()
+            > toolbar->width() - 20);
+    button("fullscreenNext")->click();
+    QTRY_COMPARE(shownName(), QString("b.png"));
+    button("fullscreenLast")->click();
+    QTRY_COMPARE(shownName(), QString("c.png"));
+    button("fullscreenFirst")->click();
+    QTRY_COMPARE(shownName(), QString("a.png"));
+    QTRY_VERIFY(button("fullscreenBestFit")->isChecked());
+    button("fullscreenZoomIn")->click();
+    QVERIFY(!windowView->isFitted());
+    QVERIFY(!button("fullscreenBestFit")->isChecked());
+    button("fullscreenBestFit")->click();
+    QVERIFY(windowView->isFitted());
+    QVERIFY(button("fullscreenBestFit")->isChecked());
+    // Pause is pressed while no slideshow runs.
+    QVERIFY(button("fullscreenPause")->isChecked());
+    button("fullscreenPause")->click();
+    QVERIFY(!button("fullscreenPause")->isChecked());
+    button("fullscreenPause")->click();
+    QVERIFY(button("fullscreenPause")->isChecked());
+
+    // The pointer on the toolbar keeps it.
+    QEvent enter(QEvent::Enter);
+    QApplication::sendEvent(toolbar, &enter);
+    QVERIFY(!hideTimer->isActive());
+    QTest::qWait(2300);
+    QVERIFY(toolbar->isVisible());
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(toolbar, &leave);
+    QVERIFY(hideTimer->isActive());
+
+    // Moves lower down keep it; 2 s after the last one it goes, and the pointer with it.
+    movePointer(windowView, QPoint(300, 300));
+    QTest::qWait(1500);
+    movePointer(windowView, QPoint(310, 300));
+    QTest::qWait(1000);
+    QVERIFY(toolbar->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!toolbar->isVisible(), 3000);
+    QCOMPARE(windowView->viewport()->cursor().shape(), Qt::BlankCursor);
+    movePointer(windowView, QPoint(320, 300));
+    QCOMPARE(windowView->viewport()->cursor().shape(), Qt::ArrowCursor);
+    QVERIFY(!toolbar->isVisible());
+
+    // Leave Fullscreen.
+    movePointer(windowView, QPoint(300, 0));
+    QTRY_VERIFY(toolbar->isVisible());
+    button("fullscreenLeave")->click();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QVERIFY(!toolbar->isVisible());
+    QCOMPARE(windowView->viewport()->cursor().shape(), Qt::ArrowCursor);
+    QVERIFY(!hideTimer->isActive());
+}
+
+void ViewBehaviourTests::sidePaneLikeEog()
+{
+    // eog's side pane with its Properties page: at the right of the image, toggled with F9 or
+    // Show > Side Pane, for every window, never in fullscreen.
+    QCOMPARE(QVSidePane::formatFileSize(0), QString("0 bytes"));
+    QCOMPARE(QVSidePane::formatFileSize(1), QString("1 byte"));
+    QCOMPARE(QVSidePane::formatFileSize(999), QString("999 bytes"));
+    QCOMPARE(QVSidePane::formatFileSize(1000), QString("1.0 kB"));
+    QCOMPARE(QVSidePane::formatFileSize(1234567), QString("1.2 MB"));
+    QCOMPARE(QVSidePane::formatImageSize(QSize(300, 200)), QString::fromUtf8("300 × 200 pixels"));
+
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    QDir(own.path()).mkdir("Holiday");
+    const QString path = own.filePath("Holiday/beach.png");
+    {
+        QImage image(300, 200, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(path));
+    }
+    QSettings().remove("sidepane");
+    const auto restore = qScopeGuard([]() { QSettings().remove("sidepane"); });
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, path);
+    QVERIFY(windowView);
+    auto *pane = window.findChild<QVSidePane *>("sidePane");
+    QVERIFY(pane);
+    QVERIFY(!pane->isVisible());
+
+    // The ⋮ menu's Show > Side Pane, checkable, with F9.
+    auto *showMenu = window.findChild<QMenu *>("showMenu");
+    QVERIFY(showMenu);
+    QCOMPARE(showMenu->actions().size(), 1);
+    QAction *menuAction = showMenu->actions().first();
+    QCOMPARE(menuAction->text(), QString("S&ide Pane"));
+    QVERIFY(menuAction->shortcuts().contains(QKeySequence(Qt::Key_F9)));
+    QVERIFY(!menuAction->isChecked());
+
+    windowView->setZoomLevel(3.0);
+    QTest::keyClick(windowView, Qt::Key_F9);
+    QTRY_VERIFY(pane->isVisible());
+    QVERIFY(menuAction->isChecked());
+    QCOMPARE(QSettings().value("sidepane").toBool(), true);
+    // Opening it leaves the zoom alone.
+    QCOMPARE(windowView->getZoomLevel(), 3.0);
+    // At the right of the image, 210 px wide, with its own background.
+    QCOMPARE(pane->width(), 210);
+    QVERIFY(pane->geometry().left() >= windowView->geometry().right());
+    QCOMPARE(pane->geometry().right(), window.centralWidget()->width() - 1);
+    QVERIFY(pane->autoFillBackground());
+    // The overlay buttons stay over the image.
+    auto *next = window.findChild<QToolButton *>("overlayNext");
+    QVERIFY(next->geometry().right() < windowView->width());
+
+    const auto value = [pane](int row) {
+        return pane->findChild<QLabel *>("sidePaneValue" + QString::number(row))->text();
+    };
+    QCOMPARE(value(0), QString::fromUtf8("300 × 200 pixels"));
+    QCOMPARE(value(1), QMimeDatabase().mimeTypeForName("image/png").comment());
+    QCOMPARE(value(2), QVSidePane::formatFileSize(QFileInfo(path).size()));
+    QVERIFY(value(3).contains(">Holiday</a>"));
+    // No metadata in this file: no Show Details.
+    QVERIFY(!pane->findChild<QPushButton *>("sidePaneShowDetails")->isVisible());
+
+    // Not in fullscreen; back after.
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QVERIFY(!pane->isVisible());
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(pane->isVisible());
+
+    // Its close button hides it, for good.
+    pane->findChild<QToolButton *>("sidePaneClose")->click();
+    QVERIFY(!pane->isVisible());
+    QVERIFY(!menuAction->isChecked());
+    QCOMPARE(QSettings().value("sidepane").toBool(), false);
+    QCOMPARE(windowView->getZoomLevel(), 3.0);
+}
+
+void ViewBehaviourTests::sidePaneExifLikeEog()
+{
+    // The camera rows, from a JPEG's EXIF data, in the text libexif and eog give (checked with
+    // the exif tool): APP1 segments made by hand in both byte orders, with Model, ExposureTime
+    // 1/100, FNumber 28/10, ISO 200, DateTimeOriginal, MeteringMode 5, FocalLength 50/1 and
+    // FocalLengthIn35mmFilm 75.
+    const QByteArray segments[] = {
+        QByteArray::fromHex("ffe100c045786966000049492a00080000000200100102000c00000026000000698704"
+                            "00010000003200000000000000"
+                            "546573742043616d6572610007009a820500010000008c0000009d8205000100000094"
+                            "0000002788030001000000c800"
+                            "000003900200140000009c0000000792030001000000050000000a92050001000000b0"
+                            "00000005a40300010000004b00"
+                            "00000000000001000000640000001c0000000a000000323032343a30363a3135203134"
+                            "3a33303a303500320000000100"
+                            "0000"),
+        QByteArray::fromHex("ffe100c04578696600004d4d002a000000080002011000020000000c00000026876900"
+                            "04000000010000003200000000"
+                            "546573742043616d657261000007829a0005000000010000008c829d00050000000100"
+                            "000094882700030000000100c8"
+                            "000090030002000000140000009c920700030000000100050000920a00050000000100"
+                            "0000b0a405000300000001004b"
+                            "00000000000000000001000000640000001c0000000a323032343a30363a3135203134"
+                            "3a33303a303500000000320000"
+                            "0001"),
+    };
+    QByteArray jpeg;
+    {
+        QBuffer buffer(&jpeg);
+        buffer.open(QIODevice::WriteOnly);
+        QImage image(40, 30, QImage::Format_RGB32);
+        image.fill(Qt::darkCyan);
+        QVERIFY(image.save(&buffer, "JPG"));
+    }
+    for (const QByteArray &segment : segments) {
+        const QByteArray withExif = jpeg.left(2) + segment + jpeg.mid(2);
+        const QVExif exif = QVExif::fromJpeg(withExif);
+        QVERIFY(exif.found);
+        QCOMPARE(exif.camera, QString("Test Camera"));
+        QCOMPARE(exif.aperture, QString("f/2.8"));
+        QCOMPARE(exif.exposure, QString("1/100 sec."));
+        QCOMPARE(exif.iso, QString("200"));
+        QCOMPARE(exif.metering, QString("Pattern"));
+        QCOMPARE(exif.focalLength, QString("75.0 (35mm film), 50.0 (lens)"));
+        QCOMPARE(exif.taken, QDateTime(QDate(2024, 6, 15), QTime(14, 30, 5)));
+
+        // Cut short anywhere, it never reads past the end.
+        for (int length = 0; length < withExif.size(); ++length)
+            QVExif::fromJpeg(withExif.left(length));
+    }
+    QVERIFY(!QVExif::fromJpeg(jpeg).found);
+
+    // Exposure times as libexif writes them.
+    const auto exposure = [](quint32 numerator, quint32 denominator) {
+        QByteArray tiff("II*\0\x08\0\0\0", 8);
+        const auto le16 = [&tiff](quint16 v) { tiff += char(v & 0xff), tiff += char(v >> 8); };
+        const auto le32 = [&](quint32 v) {
+            le16(v & 0xffff);
+            le16(v >> 16);
+        };
+        // IFD0: an Exif pointer to the sub-IFD at 26; the sub-IFD: ExposureTime, at 44.
+        le16(1), le16(0x8769), le16(4), le32(1), le32(26), le32(0);
+        le16(1), le16(0x829a), le16(5), le32(1), le32(44), le32(0);
+        le32(numerator), le32(denominator);
+        return QVExif::fromTiff(tiff).exposure;
+    };
+    QCOMPARE(exposure(1, 3), QString("1/3 sec."));
+    QCOMPARE(exposure(10, 25), QString("1/2 sec."));
+    QCOMPARE(exposure(13, 10), QString("1 sec."));
+    QCOMPARE(exposure(30, 1), QString("30 sec."));
+    QCOMPARE(exposure(1, 0), QString());
+
+    // An Exif pointer back to IFD0 is read once, and reads no camera values.
+    {
+        QByteArray tiff("II*\0\x08\0\0\0", 8);
+        tiff += QByteArray::fromHex("0100698704000100000008000000") + QByteArray(4, 0);
+        const QVExif exif = QVExif::fromTiff(tiff);
+        QVERIFY(exif.found);
+        QVERIFY(exif.aperture.isEmpty());
+    }
+    // An entry count past the end gives nothing, and no crash.
+    QVERIFY(QVExif::fromTiff(QByteArray("MM\0*\0\0\0\x08\xff\xff", 10)).camera.isEmpty());
+
+    // In the pane: the rows, and Show Details.
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const QString path = own.filePath("camera.jpg");
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(jpeg.left(2) + segments[1] + jpeg.mid(2));
+    }
+    QSettings().setValue("sidepane", true);
+    const auto restore = qScopeGuard([]() { QSettings().remove("sidepane"); });
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, path);
+    QVERIFY(windowView);
+    auto *pane = window.findChild<QVSidePane *>("sidePane");
+    QTRY_VERIFY(pane->isVisible());
+    const auto value = [pane](int row) {
+        return pane->findChild<QLabel *>("sidePaneValue" + QString::number(row))->text();
+    };
+    QTRY_COMPARE(value(4), QString("f/2.8"));
+    QCOMPARE(value(5), QString("1/100 sec."));
+    QCOMPARE(value(6), QString("75.0 (35mm film), 50.0 (lens)"));
+    QCOMPARE(value(7), QString("200"));
+    QCOMPARE(value(8), QString("Pattern"));
+    QCOMPARE(value(9), QString("Test Camera"));
+    QCOMPARE(value(10), QLocale().toString(QDate(2024, 6, 15), "ddd, dd MMMM yyyy"));
+    QCOMPARE(value(11), QString("14:30:05"));
+    QVERIFY(pane->findChild<QPushButton *>("sidePaneShowDetails")->isVisible());
 }
 
 int main(int argc, char *argv[])

@@ -141,7 +141,18 @@ No row is slower beyond run-to-run noise.
 | Wheel | `Shift` scrolls sideways; `Ctrl` scrolls vertically (when the wheel zooms) | `wheelEvent` |
 | Settings | saved values equal to upstream's old defaults are dropped once (a step counter, `eogmigration`), so existing users get the new defaults; values they chose are kept | `SettingsManager::migrateFromUpstreamDefaults` |
 | Slim bar | eog's header-bar controls in a bar under the window manager's title bar: zoom out, the zoom level (type a value such as `150` or `150%` and press Enter; Escape or leaving the field puts the current value back), a ▾ menu with Best fit and eog's levels 33% to 2000%, zoom in, fullscreen, and a ⋮ menu in eog's order (Open, Open With, Image Properties, Slideshow, Preferences, About). Zoom in is off at 2000% and zoom out at the smallest zoom, as eog. No file name (the title bar shows it). Native style, no colours of its own; hidden in fullscreen; counted in the first-display size, so the 26/27 px border stays. Used as it is only with "Use the system title bar" (Options); otherwise it is the one bar below | `QVZoomBar`, `QVGraphicsView::zoomLevelChanged`, `QVZoom::formatPercent`/`parsePercent` |
-| One bar | on Linux the bar is the window's title bar, as eog's header bar: the window is frameless; the bar adds the file name (centred, shortened with "…", whole in the tooltip) and minimise, maximise/restore and close. Dragging the bar's empty space moves the window and a double-click maximises, both done by the window manager (so KWin's snapping and tiling work); a right-click opens the window manager's window menu (X11 `_GTK_SHOW_WINDOW_MENU`; Wayland `xdg_toplevel.show_window_menu`, Qt 6.5 and later). 5 px grips inside the edges resize (16 px corners); a 1 px outline marks the edge; KWin draws a shadow (24 px, from `KWindowShadow`). Grips, outline and shadow go while maximised or fullscreen. The window can't get narrower than the bar's controls plus 60 px of title. Each platform piece is optional at build time (a CMake status line for each): without one, that feature is missing and the window still works. "Use the system title bar" (Options, Linux, new windows) brings back the window manager's title bar with the slim bar under it | `QVWindowFrame`, `QVWindowPlatform`, `QVZoomBar::setWindowControls` |
+| One bar | on Linux the bar is the window's title bar, as eog's header bar: the window is frameless; the bar adds the file name (centred, shortened with "…", whole in the tooltip) and minimise, maximise/restore and close. Dragging the bar's empty space moves the window and a double-click maximises, both done by the window manager (so KWin's snapping and tiling work); a right-click opens the window manager's window menu (X11 `_GTK_SHOW_WINDOW_MENU`; Wayland `xdg_toplevel.show_window_menu`, Qt 6.5 and later). 5 px grips inside the edges resize (16 px corners); a 1 px outline marks the edge; KWin draws a shadow (24 px, from `KWindowShadow`). Grips, outline and shadow go while maximised or fullscreen. The window can't get narrower than the bar's controls plus 60 px of title. Each platform piece is optional at build time (a CMake status line for each): without one, that feature is missing and the window still works. "Use the system title bar" (Options, Linux, new windows) brings back the window manager's title bar with the slim bar under it  Under Plasma (`XDG_CURRENT_DESKTOP` has KDE) the window buttons go where KWin puts its own: kwinrc's `[org.kde.kdecoration2]` `ButtonsOnLeft` before the zoom controls and `ButtonsOnRight` after the ⋮ menu, each in its order (KWin's defaults `MS`, `MSE` in current KWin, and `HIAX`; the codes and group checked in KWin's `decorations/settings.cpp`). Only minimise (I), maximise (A) and close (X) are made; the window menu, all desktops, help, keep above/below, shade and spacers are skipped. Read when a window opens | `QVWindowFrame`, `QVWindowPlatform`, `QVZoomBar::setWindowControls`, `QVZoomBar::kwinButtonLayout` |
+| Overlay buttons | eog's buttons over the image (`eog-scroll-view.c`): previous and next 12 px in from the side edges, vertically centred; rotate left and right joined, centred 12 px above the bottom. 44 x 40 px, near-black at about 93% opacity, 5 px corners, light icons (measured from eog 50.4). A pointer move over the image shows them (1 s fade in); they fade out (1 s) 2 s after the last move, and stay while the pointer is on one. They act through the window's actions, so previous/next are off with fewer than two images (as eog's gallery actions) and all four with no image. They never take focus, so the arrow keys still go to the image. eog has no setting to hide them (its `scroll-buttons` key is the gallery's), so neither does qtEog. Panning in a 1280 x 800 window is unchanged (median move 1.85–2.30 ms against 1.69–2.22 ms before, within noise) | `QVOverlayButtons` |
+| Preferences | eog's Image View and Slideshow pages come first in Preferences, with eog's sections, labels and defaults (`eog-preferences-dialog.ui`, `org.gnome.eog.gschema.xml`); qtEog's own pages follow. The background colour and the slideshow timer and direction moved there from the Window and Miscellaneous pages | `QVOptionsDialog::buildEogPages` |
+| Background | black by default, as eog's `background-color`; a saved `#212121` (qView's default, written by its dialog on every OK) is dropped once (migration step 3); fullscreen is always black, as `eog_window_run_fullscreen` | `settingsmanager.cpp`, `MainWindow::paintEvent` |
+| Smoothing | "Smooth images when zoomed out" and "... zoomed in" (eog's `extrapolate` and `interpolate`) choose by zoom direction; at exactly 100% eog keeps cairo's default (smooth) filter, so qtEog smooths there only with display scaling, where one image pixel covers a fraction of device pixels. qView's own filtering and scaling switches (Image page) still apply on top | `QVGraphicsView::isSmoothingWanted` |
+| Automatic orientation | the EXIF orientation is followed (eog's `autorotate`); turning it off rereads the image and drops cached copies | `QVImageCore::readFile`, `settingsUpdated` |
+| Transparent parts | behind images with an alpha channel: eog's check pattern by default (8 px squares of `#808080` and `#cccccc` in screen pixels, counted from the image's corner), a custom colour, or nothing ("As background"). Panning a transparent 4000 x 3000 image at 100% in a 1280 x 800 window: 2.5 ms a move with the pattern, 2.3 ms without | `QVGraphicsView::drawBackground` |
+| Fullscreen upscale | "Expand images to fit screen" (eog's `upscale`) decides whether fullscreen enlarges small images | `QVGraphicsView::fitInViewMarginless` |
+| Slideshow loop | "Loop sequence" (eog's `loop`): off, the slideshow stops at the last image, as `slideshow_switch_cb`; next/previous always wrap, as eog's gallery | `MainWindow::slideshowAction` |
+| File changed on disk | the image on show is read again when another program changes it, as eog's `image_file_changed_cb`: written in place, replaced (a copy renamed over it, as many editors save), or deleted and written again. The file itself is watched as well as its folder (the folder watch does not see writes in place), and the watch is renewed after every load. Changes are handled 250 ms after they settle and never mid-load; a change of attributes only (same size and modification time) is ignored. A file caught half-written shows the error until the finished file replaces it. The image is shown afresh (fitted), as `eog_window_reload_image`. Cached copies are keyed on the modification time too, so a file rewritten at the same size is not served stale. Load and navigation benches unchanged | `QVImageCore::reloadIfChangedOnDisk`, `watchCurrentFile` |
+| Fullscreen toolbar | eog's fullscreen popup (`fullscreen-toolbar.ui`, `eog-window.c`): in fullscreen only, moving the pointer into the top 5 px of the screen slides a toolbar down across the top (250 ms): first, previous, next, last; zoom in, zoom out, normal size, best fit (pressed while fitted); rotate left and right; pause (pressed while no slideshow runs; releasing it starts one); and Leave Fullscreen at the right. It goes 2 s after the pointer last moved, but not while the pointer is on it; the pointer is hidden at the same time and comes back when it moves, as eog's cursor. eog's gallery toggle is left out (qtEog has no gallery). Icons come from the icon theme, with text where there is none. Panning unchanged (1.9–2.0 ms a move) | `QVFullscreenToolbar` |
+| Side pane | eog's side pane with its Properties page (`eog-sidebar.c`, `metadata-sidebar.ui`) at the right of the image, 210 px wide: the title and a close button ("Hide sidebar"), then Size (`300 × 200 pixels`), Type (the MIME type's description), File Size (GLib's `g_format_size`: SI units, one decimal) and Folder (a link that opens it), then Aperture, Exposure, Focal Length, ISO, Metering and Camera, then Date and Time. The camera rows come from a JPEG's EXIF data (`QVExif`, a small bounds-checked reader of the APP1 segment, first 128 KiB only), in libexif's text (`f/2.8`, `1/100 sec.` with C rounding, `Pattern`) and eog's focal length text (`75.0 (35mm film), 50.0 (lens)`); Date is `%a, %d %B %Y`, Time is 24-hour `HH:mm:ss` where eog uses the locale's `%X`. Show Details, shown only for a file with EXIF data, opens the Image Properties dialog (eog opens its own Properties dialog on the Details page). Other formats' metadata (PNG, TIFF, HEIF, XMP) is not read. F9 or ⋮ ▸ Show ▸ Side Pane toggles it for every window, and the choice is kept. Never shown in fullscreen. Opening or closing it keeps the zoom. An open pane widens a window sized for a newly opened image, as eog's decoration size (window minus view). Closed by default, unlike eog's schema: the user's eog, measured for the first display, had it closed | `QVSidePane`, `MainWindow::applySidePane` |
 
 ## Checked headless (xvfb and offscreen)
 
@@ -231,6 +242,11 @@ No row is slower beyond run-to-run noise.
 - Pinch and native zoom gestures (they go through the same clamped `zoom()`).
 - The slim bar on KDE Plasma (Breeze): whether it blends into the title bar, and its icons.
   macOS and Windows: not checked at all.
+- Checked by the user on KDE Plasma 6, Wayland, with the 1.0 Arch package (2026-12-06): first
+  open at eog's size, one title bar, the right-click window menu, the KWin shadow, dragging,
+  snapping, double-click, maximise and restore, resizing from the corners; deleting the image
+  on show moves to the next one, as in eog. The Flatpak was not tried. The rest of this entry
+  is what was open before that check.
 - One bar on the user's KDE: first open at eog's size under KWin 6 / Qt 6.12 (fixed here
   only under KWin 5.27 / Qt 6.4); resizing from the grips; the X11 window menu (openbox
   ignores the request; needs a KDE X11 session); the Wayland window menu (compiles on Qt 6.11
@@ -244,7 +260,9 @@ No row is slower beyond run-to-run noise.
 
 ## Differences from eog that remain
 
-- Background: eog's is black, qView's dark grey (`#212121`, a setting).
+- Preferences apply with OK or Apply (qView's dialog); eog applies each change at once. eog's
+  Plugins tab is not ported, and eog's slideshow runs in fullscreen while qtEog's runs in the
+  window as it is.
 - eog shrinks the window only when the image does not fit the whole screen; qView uses
   its existing max-window setting (now 85%) as the trigger.
 - With the wheel set to scroll, `Ctrl`+left drag still moves the window (a qView feature)
@@ -254,6 +272,8 @@ No row is slower beyond run-to-run noise.
   Reload in qView), file info (`I`). Mirror and Reset Zoom now have no default key, as
   eog has none; both can be bound in the settings.
 - eog's drag also offers "ask"; Qt has no such action.
+- eog asks before reloading a changed file only when the image has unsaved edits (a rotation
+  not yet saved); qtEog has no unsaved edits, so it always reloads without asking.
 - When the image on show is changed in place by another program, eog reloads it (or, if
   it was edited in eog, asks in an info bar). qView does not yet: a folder watch does not
   report writes to an existing file, so this needs a watch on the file itself.
@@ -269,12 +289,11 @@ No row is slower beyond run-to-run noise.
   Preferences).
 - eog's header bar has rounded top corners and a GTK-drawn shadow; qeog's window is square,
   with a 1 px outline and KWin's shadow (other window managers draw none).
-- In fullscreen eog shows a toolbar of its own when the pointer reaches the top; qeog hides
-  the bar in fullscreen.
-- The window buttons are qeog's own (icon theme, or text), not the window manager's, and
-  always minimise, maximise, close in that order at the right.
-- Not yet ported: eog's previous/next and rotate buttons over the image (with a setting to
-  hide them), eog's settings and layout, and the Properties sidebar.
+- The window buttons are qeog's own (icon theme, or text), not the window manager's: under
+  Plasma they follow KWin's order and sides, but not Breeze's look, and only minimise,
+  maximise and close exist.
+- Not yet ported: eog's image gallery and status bar (both hidden by default in eog), and eog's
+  resizable divider beside the side pane (qtEog's pane has a fixed width).
 
 ## Open questions
 

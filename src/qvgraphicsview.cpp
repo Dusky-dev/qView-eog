@@ -654,7 +654,8 @@ void QVGraphicsView::scaleExpensively()
     // If we are above maximum scaling size
     const qreal relativeToFit = getZoomRelativeToFit();
     if ((relativeToFit >= MAX_EXPENSIVE_SCALING_SIZE)
-        || (!qvGetSettingBool(ScalingTwoEnabled) && relativeToFit > 1.00001)) {
+        || (!qvGetSettingBool(ScalingTwoEnabled) && relativeToFit > 1.00001)
+        || !isSmoothingWanted()) {
         // Return to original size
         makeUnscaled();
         return;
@@ -723,13 +724,62 @@ void QVGraphicsView::makeUnscaled()
     zoomBasisScaleFactor = 1.0;
 }
 
+void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
+{
+    Q_UNUSED(rect)
+    // eog_scroll_view's transparency: behind an image with an alpha channel, a check pattern
+    // (the default), a colour, or nothing ("As background": the window's background shows).
+    const auto &details = getCurrentFileDetails();
+    const int mode = qvGetSettingInt(TransparencyMode);
+    if (!details.isPixmapLoaded || !details.hasAlpha || mode == 2)
+        return;
+
+    const QRectF imageRect = viewportTransform().mapRect(loadedPixmapItem->sceneBoundingRect());
+    painter->save();
+    painter->resetTransform();
+    if (mode == 0) {
+        // CHECK_MEDIUM: 8 px squares in screen pixels, CHECK_GRAY and CHECK_LIGHT, starting at
+        // the image's top left corner.
+        constexpr int check = 8;
+        const qreal dpr = devicePixelRatioF();
+        if (checkTile.isNull() || checkTile.devicePixelRatio() != dpr) {
+            checkTile = QPixmap(QSize(2 * check, 2 * check) * dpr);
+            checkTile.setDevicePixelRatio(dpr);
+            checkTile.fill(QColor(0x80, 0x80, 0x80));
+            QPainter tilePainter(&checkTile);
+            tilePainter.fillRect(check, 0, check, check, QColor(0xcc, 0xcc, 0xcc));
+            tilePainter.fillRect(0, check, check, check, QColor(0xcc, 0xcc, 0xcc));
+        }
+        // Only the part on screen; the tiles stay counted from the image's corner.
+        const QRectF visible = imageRect.intersected(QRectF(viewport()->rect()));
+        painter->drawTiledPixmap(visible, checkTile, visible.topLeft() - imageRect.topLeft());
+    } else {
+        painter->fillRect(imageRect, QColor(qvGetSettingString(TransparencyColor)));
+    }
+    painter->restore();
+}
+
+bool QVGraphicsView::isSmoothingWanted() const
+{
+    // eog_scroll_view's interp_type_in and interp_type_out: "Smooth images when zoomed in" and
+    // "... zoomed out". At exactly 100% eog leaves cairo's default filter, which smooths: that
+    // matters only with display scaling (one image pixel over 1.5 device pixels, say); without
+    // it there is nothing to smooth.
+    const qreal level = getZoomLevel();
+    if (level > 1.0 + 1e-6)
+        return qvGetSettingBool(SmoothZoomIn);
+    if (level < 1.0 - 1e-6)
+        return qvGetSettingBool(SmoothZoomOut);
+    return !qFuzzyCompare(devicePixelRatioF(), 1.0);
+}
+
 void QVGraphicsView::updateFilteringMode()
 {
     const bool exceededSmoothScaleLimit = getZoomRelativeToFit() >= MAX_FILTERING_SIZE;
-    loadedPixmapItem->setTransformationMode(!exceededSmoothScaleLimit
-                                                            && qvGetSettingBool(FilteringEnabled)
-                                                    ? Qt::SmoothTransformation
-                                                    : Qt::FastTransformation);
+    loadedPixmapItem->setTransformationMode(
+            !exceededSmoothScaleLimit && qvGetSettingBool(FilteringEnabled) && isSmoothingWanted()
+                    ? Qt::SmoothTransformation
+                    : Qt::FastTransformation);
 }
 
 void QVGraphicsView::animatedFrameChanged(QRect rect)
@@ -912,9 +962,11 @@ void QVGraphicsView::fitInViewMarginless(const QRectF &rect)
         break;
     }
 
-    // Like eog: shrink to fit but don't enlarge small images in a window; fullscreen enlarges.
+    // Like eog: shrink to fit but don't enlarge small images in a window; fullscreen enlarges
+    // unless "Expand images to fit screen" (eog's fullscreen upscale) is off.
     const bool upscale = qvGetSettingBool(PastActualSizeEnabled)
-            || window()->windowState().testFlag(Qt::WindowFullScreen);
+            || (window()->windowState().testFlag(Qt::WindowFullScreen)
+                && qvGetSettingBool(FullscreenUpscale));
     const qreal fit =
             QVZoom::fitZoom(fitSize, visibleViewportRect().size(), QVZoom::fitMargin, upscale);
 
@@ -993,6 +1045,8 @@ void QVGraphicsView::settingsUpdated()
 {
     if (getCurrentFileDetails().isPixmapLoaded)
         resetScale();
+    // The transparency setting is read when painting.
+    viewport()->update();
 }
 
 void QVGraphicsView::closeImage()

@@ -56,10 +56,23 @@ QVImageCore::QVImageCore(QObject *parent) : QObject(parent)
     connect(&folderWatcher, &QFileSystemWatcher::directoryChanged, &folderChangeTimer,
             qOverload<>(&QTimer::start));
     connect(&folderChangeTimer, &QTimer::timeout, this, [this]() {
-        if (waitingOnLoad)
+        if (waitingOnLoad) {
             folderChangeTimer.start();
-        else
+        } else {
             emit watchedFolderChanged();
+            // A save that replaces the file (write a copy, rename it over) shows up here.
+            reloadIfChangedOnDisk();
+        }
+    });
+    fileChangeTimer.setSingleShot(true);
+    fileChangeTimer.setInterval(250);
+    connect(&fileWatcher, &QFileSystemWatcher::fileChanged, &fileChangeTimer,
+            qOverload<>(&QTimer::start));
+    connect(&fileChangeTimer, &QTimer::timeout, this, [this]() {
+        if (waitingOnLoad)
+            fileChangeTimer.start();
+        else
+            reloadIfChangedOnDisk();
     });
 
     // Connect to settings signal
@@ -100,7 +113,8 @@ void QVImageCore::loadFile(const QString &fileName, bool isReloading)
     waitingOnLoad = true;
 
     QColorSpace targetColorSpace = getTargetColorSpace();
-    QString cacheKey = getPixmapCacheKey(sanitaryFileName, fileInfo.size(), targetColorSpace);
+    QString cacheKey = getPixmapCacheKey(sanitaryFileName, fileInfo.size(), fileInfo.lastModified(),
+                                         targetColorSpace);
 
     // check if cached already before loading the long way
     auto *cachedData = isReloading ? nullptr : QVImageCore::imageCache.take(cacheKey);
@@ -126,8 +140,13 @@ void QVImageCore::loadFile(const QString &fileName, bool isReloading)
 QVImageCore::ReadData QVImageCore::readFile(const QString &fileName,
                                             const QColorSpace &targetColorSpace)
 {
+    // Stat before reading: a change made during the read then still counts as a change.
+    const QFileInfo fileInfo(fileName);
+    const qint64 fileSizeBeforeRead = fileInfo.size();
+    const QDateTime lastModifiedBeforeRead = fileInfo.lastModified();
+
     QImageReader imageReader;
-    imageReader.setAutoTransform(true);
+    imageReader.setAutoTransform(autoRotate);
 
     imageReader.setFileName(fileName);
 
@@ -144,6 +163,7 @@ QVImageCore::ReadData QVImageCore::readFile(const QString &fileName,
         readImage = imageReader.read();
     }
 
+    const bool hasAlpha = readImage.hasAlphaChannel();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
     readImage.convertTo(QImage::Format::Format_ARGB32_Premultiplied);
 #else
@@ -170,11 +190,11 @@ QVImageCore::ReadData QVImageCore::readFile(const QString &fileName,
         readImage.convertToColorSpace(targetColorSpace);
 #endif
 
-    QFileInfo fileInfo(fileName);
-
-    ReadData readData = { readImage,        fileInfo.absoluteFilePath(),
-                          fileInfo.size(),  imageReader.size(),
-                          targetColorSpace, {} };
+    ReadData readData = { readImage,          fileInfo.absoluteFilePath(),
+                          fileSizeBeforeRead, imageReader.size(),
+                          targetColorSpace,   {} };
+    readData.hasAlpha = hasAlpha;
+    readData.lastModified = lastModifiedBeforeRead;
 
     if (readImage.isNull()) {
         readData.errorData = { true, imageReader.error(), imageReader.errorString() };
@@ -194,6 +214,10 @@ void QVImageCore::loadPixmap(const ReadData &readData)
 
     // Do this first so we can keep folder info even when loading errored files
     currentFileDetails.fileInfo = QFileInfo(readData.absoluteFilePath);
+    // Kept for errors too: a file read half-written is read again once it changes.
+    currentFileDetails.loadedFileSize = readData.fileSize;
+    currentFileDetails.loadedLastModified = readData.lastModified;
+    watchCurrentFile();
     currentFileDetails.updateLoadedIndexInFolder();
     if (currentFileDetails.loadedIndexInFolder == -1)
         updateFolderInfo();
@@ -212,6 +236,7 @@ void QVImageCore::loadPixmap(const ReadData &readData)
     currentFileDetails.isPixmapLoaded = true;
     currentFileDetails.baseImageSize = readData.imageSize;
     currentFileDetails.loadedPixmapSize = loadedPixmap.size();
+    currentFileDetails.hasAlpha = readData.hasAlpha;
     if (currentFileDetails.baseImageSize == QSize(-1, -1)) {
         qInfo() << "QImageReader::size gave an invalid size for "
                         + currentFileDetails.fileInfo.fileName()
@@ -251,7 +276,38 @@ void QVImageCore::loadPixmap(const ReadData &readData)
 void QVImageCore::closeImage()
 {
     currentFileDetails = getEmptyFileDetails();
+    watchCurrentFile();
     loadEmptyPixmap();
+}
+
+void QVImageCore::watchCurrentFile()
+{
+    // Removed and added again every time: after a replace, the path can still be listed while
+    // the watch follows the old file.
+    if (!fileWatcher.files().isEmpty())
+        fileWatcher.removePaths(fileWatcher.files());
+    const QString path = currentFileDetails.fileInfo.absoluteFilePath();
+    if (!path.isEmpty() && QFileInfo::exists(path))
+        fileWatcher.addPath(path);
+}
+
+void QVImageCore::reloadIfChangedOnDisk()
+{
+    const QString path = currentFileDetails.fileInfo.absoluteFilePath();
+    if (path.isEmpty())
+        return;
+    const QFileInfo now(path);
+    // A file that is gone is the folder watch's business (the neighbour is shown).
+    if (!now.exists())
+        return;
+    if (now.size() == currentFileDetails.loadedFileSize
+        && now.lastModified() == currentFileDetails.loadedLastModified) {
+        watchCurrentFile();
+        return;
+    }
+    // As eog_window_reload_image: the image is read and shown afresh. loadPixmap watches the
+    // file again.
+    loadFile(path, true);
 }
 
 void QVImageCore::loadEmptyPixmap()
@@ -492,8 +548,9 @@ void QVImageCore::requestCaching()
 
 void QVImageCore::requestCachingFile(const QString &filePath, const QColorSpace &targetColorSpace)
 {
-    QFile imgFile(filePath);
-    QString cacheKey = getPixmapCacheKey(filePath, imgFile.size(), targetColorSpace);
+    QFileInfo imgFile(filePath);
+    QString cacheKey =
+            getPixmapCacheKey(filePath, imgFile.size(), imgFile.lastModified(), targetColorSpace);
 
     // check if image is already loaded or requested
     if (QVImageCore::imageCache.contains(cacheKey) || lastFilesPreloaded.contains(filePath))
@@ -533,7 +590,7 @@ void QVImageCore::addToCache(const ReadData &&readData)
         return;
 
     QString cacheKey = getPixmapCacheKey(readData.absoluteFilePath, readData.fileSize,
-                                         readData.targetColorSpace);
+                                         readData.lastModified, readData.targetColorSpace);
     qint64 pixmapMemoryBytes = static_cast<qint64>(readData.image.width()) * readData.image.height()
             * readData.image.depth() / 8;
 
@@ -542,6 +599,7 @@ void QVImageCore::addToCache(const ReadData &&readData)
 }
 
 QString QVImageCore::getPixmapCacheKey(const QString &absoluteFilePath, const qint64 &fileSize,
+                                       const QDateTime &lastModified,
                                        const QColorSpace &targetColorSpace)
 {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
@@ -551,7 +609,9 @@ QString QVImageCore::getPixmapCacheKey(const QString &absoluteFilePath, const qi
 #else
     QString targetColorSpaceHash = "";
 #endif
-    return absoluteFilePath + "\n" + QString::number(fileSize) + "\n" + targetColorSpaceHash;
+    // The modification time too: a file rewritten at the same size is a different image.
+    return absoluteFilePath + "\n" + QString::number(fileSize) + "\n"
+            + QString::number(lastModified.toMSecsSinceEpoch()) + "\n" + targetColorSpaceHash;
 }
 
 QColorSpace QVImageCore::getTargetColorSpace() const
@@ -767,6 +827,13 @@ void QVImageCore::settingsUpdated()
     // colorspaceconversion
     if (colorSpaceConversion != qvGetSettingInt(ColorSpaceConversion)) {
         colorSpaceConversion = qvGetSettingInt(ColorSpaceConversion);
+        changedImagePreprocessing = true;
+    }
+
+    // autorotate: cached images were read with the other orientation.
+    if (autoRotate != qvGetSettingBool(AutoRotate)) {
+        autoRotate = qvGetSettingBool(AutoRotate);
+        QVImageCore::imageCache.clear();
         changedImagePreprocessing = true;
     }
 

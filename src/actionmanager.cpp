@@ -637,6 +637,8 @@ void ActionManager::actionTriggered(QAction *triggeredAction, MainWindow *releva
         relevantWindow->increaseSpeed();
     } else if (key == "slideshow") {
         relevantWindow->toggleSlideshow();
+    } else if (key == "sidepane") {
+        relevantWindow->toggleSidePane();
     }
 }
 
@@ -835,6 +837,10 @@ void ActionManager::initializeActionLibrary()
             new QAction(QIcon::fromTheme("media-playback-start"), tr("Start S&lideshow"));
     slideshowAction->setData({ "disable" });
     actionLibrary.insert("slideshow", slideshowAction);
+
+    // eog's win.view-sidebar ("Show > Side Pane", F9).
+    auto *sidePaneAction = new QAction(tr("S&ide Pane"));
+    actionLibrary.insert("sidepane", sidePaneAction);
 
     //: This is for the options dialog on windows
     auto *optionsAction = new QAction(
