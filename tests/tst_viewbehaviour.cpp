@@ -1709,6 +1709,38 @@ void ViewBehaviourTests::zoomBarKwinButtonLayout()
                  QStringList({ "zoomOutButton", "zoomField", "zoomInButton", "titleLabel",
                                "fullscreenButton", "gearButton" }));
     bar.setMaximizedLook(false);
+
+    // A window under Plasma reads the user's kwinrc when it opens.
+    const QByteArray oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+    const auto restoreDesktop = qScopeGuard([&oldDesktop]() {
+        qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+        QFile::remove(QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("kwinrc"));
+    });
+    qputenv("XDG_CURRENT_DESKTOP", "KDE");
+    {
+        QFile file(QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("kwinrc"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[org.kde.kdecoration2]\nButtonsOnLeft=XI\nButtonsOnRight=\n");
+    }
+    const QPair<QString, QString> expected("XI", QString());
+    QCOMPARE(QVZoomBar::windowButtonLayout(), expected);
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVERIFY(openInActiveWindow(window, smallPath));
+    auto *windowBar = window.findChild<QVZoomBar *>("zoomBar");
+    QVERIFY(windowBar && windowBar->hasWindowControls());
+    auto *windowClose = windowBar->findChild<QToolButton *>("closeButton");
+    auto *windowMinimize = windowBar->findChild<QToolButton *>("minimizeButton");
+    QVERIFY(windowClose && windowMinimize);
+    QVERIFY(!windowBar->findChild<QToolButton *>("maximizeButton"));
+    QTRY_VERIFY(windowClose->isVisible());
+    QVERIFY(windowClose->x() < windowMinimize->x());
+    QVERIFY(windowMinimize->x() < windowBar->findChild<QToolButton *>("zoomOutButton")->x());
+    // No maximise button: maximising still works, by the window manager.
+    window.showMaximized();
+    QTRY_VERIFY(window.isMaximized());
+    window.showNormal();
 }
 
 void ViewBehaviourTests::windowFrameEdges()
