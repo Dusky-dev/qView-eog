@@ -1,6 +1,9 @@
 #ifndef QVZOOMBAR_H
 #define QVZOOMBAR_H
 
+#include "qvkdelook.h"
+
+#include <QPair>
 #include <QToolBar>
 
 class QLabel;
@@ -31,6 +34,18 @@ public:
     // Shown shortened with "…" when it doesn't fit; the tooltip then has all of it.
     void setTitle(const QString &title);
     void setMaximizedLook(bool maximized);
+    // The window buttons' places, as codes: I minimise, A maximise, X close; left of the zoom
+    // controls, and after the menu.
+    void setWindowButtonLayout(const QString &left, const QString &right);
+    // KWin's button places under Plasma (see kwinButtonLayout), else eog's: all on the right.
+    static QPair<QString, QString> windowButtonLayout();
+    // kwinrc's, with KWin's defaults, keeping only the buttons the bar has.
+    static QPair<QString, QString> kwinButtonLayout(const QString &kwinrcPath);
+    // Breeze's look under Plasma: the colour scheme's title bar colours (an inactive window
+    // takes the inactive ones) and Breeze's window buttons. Set by the bar itself under Plasma.
+    void setKdeLook(const QVKdeLook::TitleBarColors &colors);
+    bool hasKdeLook() const { return kdeLook; }
+    const QVKdeLook::TitleBarColors &kdeColors() const { return titleBarColors; }
     // The narrowest the bar can be with every control in view (the title gets 60 px).
     int controlsMinimumWidth() const;
     QLabel *titleLabel() const { return title; }
@@ -57,7 +72,12 @@ private:
 
     void updateTitleText();
 
+    bool kdeLook = false;
+    QVKdeLook::TitleBarColors titleBarColors;
+    QString buttonsLeft;
+    QString buttonsRight;
     bool windowControls = false;
+    bool maximizedLook = false;
     QString fullTitle;
     QLabel *title = nullptr;
     QToolButton *maximizeButton = nullptr;

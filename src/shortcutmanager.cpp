@@ -197,6 +197,8 @@ void ShortcutManager::initializeShortcutsList()
                            {} });
     shortcutsList.append({ tr("Toggle Slideshow"), "slideshow", {}, {} });
     shortcutsList.append(
+            { tr("Side Pane"), "sidepane", QStringList(QKeySequence(Qt::Key_F9).toString()), {} });
+    shortcutsList.append(
             { tr("Settings"), "options", keyBindingsToStringList(QKeySequence::Preferences), {} });
     if (QOperatingSystemVersion::current()
         < QOperatingSystemVersion(QOperatingSystemVersion::MacOS, 13)) {

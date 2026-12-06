@@ -7,12 +7,19 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QKeySequence>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QVBoxLayout>
 
 #include <QDebug>
 
 QVOptionsDialog::QVOptionsDialog(QWidget *parent) : QDialog(parent), ui(new Ui::QVOptionsDialog)
 {
     ui->setupUi(this);
+    buildEogPages();
 
     // Set platform-specific modifier text for Ctrl drag checkbox
     QString ctrlString = QKeySequence(Qt::ControlModifier).toString().remove('+');
@@ -40,7 +47,9 @@ QVOptionsDialog::QVOptionsDialog(QWidget *parent) : QDialog(parent), ui(new Ui::
 
     QSettings settings;
 
-    populateCategories(settings.value("optionstab", 1).toInt());
+    // eog's Image View page first; "optionspage" because the old "optionstab" counted from
+    // the Window page.
+    populateCategories(settings.value("optionspage", 0).toInt());
     populateLanguages();
 
     // On macOS, the dialog should not be dependent on any window
@@ -120,7 +129,7 @@ void QVOptionsDialog::done(int r)
     // Save window geometry
     QSettings settings;
     settings.setValue("optionsgeometry", saveGeometry());
-    settings.setValue("optionstab", ui->categoryList->currentRow());
+    settings.setValue("optionspage", ui->categoryList->currentRow());
 
     QDialog::done(r);
 }
@@ -234,6 +243,16 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     syncComboBox(ui->slideshowDirectionComboBox, "slideshowreversed", defaults, makeConnections);
     // slideshowtimer
     syncDoubleSpinBox(ui->slideshowTimerSpinBox, "slideshowtimer", defaults, makeConnections);
+    // eog's preferences
+    syncCheckbox(smoothZoomOutCheckbox, "smoothzoomout", defaults, makeConnections);
+    syncCheckbox(smoothZoomInCheckbox, "smoothzoomin", defaults, makeConnections);
+    syncCheckbox(autoRotateCheckbox, "autorotate", defaults, makeConnections);
+    syncRadioButtons(transparencyRadioButtons, "transparencymode", defaults, makeConnections);
+    transparencyColorButton->setText(settingsManager.getString("transparencycolor", defaults));
+    transientSettings.insert("transparencycolor", transparencyColorButton->text());
+    updateTransparencyColorButton();
+    syncCheckbox(fullscreenUpscaleCheckbox, "fullscreenupscale", defaults, makeConnections);
+    syncCheckbox(slideshowLoopCheckbox, "slideshowloop", defaults, makeConnections);
     // afterdelete
     syncComboBox(ui->afterDeletionComboBox, "afterdelete", defaults, makeConnections);
     // askdelete
@@ -488,6 +507,115 @@ void QVOptionsDialog::windowResizeComboBoxCurrentIndexChanged(int index)
     ui->maxWindowResizeSpinBox->setEnabled(enableRelatedControls);
 }
 
+void QVOptionsDialog::buildEogPages()
+{
+    // eog-preferences-dialog.ui: bold section titles, each with its controls indented below.
+    const auto section = [](QVBoxLayout *page, const QString &title) {
+        if (page->count() > 0)
+            page->addSpacing(10);
+        auto *label = new QLabel(title);
+        QFont font = label->font();
+        font.setBold(true);
+        label->setFont(font);
+        page->addWidget(label);
+        auto *body = new QVBoxLayout();
+        body->setContentsMargins(12, 0, 0, 0);
+        page->addLayout(body);
+        return body;
+    };
+    const auto addPage = [this](int index, const QString &name) {
+        auto *area = new QScrollArea();
+        area->setWidgetResizable(true);
+        area->setFrameShape(QFrame::NoFrame);
+        auto *content = new QWidget();
+        content->setObjectName(name);
+        auto *layout = new QVBoxLayout(content);
+        layout->setContentsMargins(10, 10, 10, 10);
+        area->setWidget(content);
+        ui->stackedWidget->insertWidget(index, area);
+        return layout;
+    };
+    const auto colorRow = [](QWidget *first, QWidget *button) {
+        auto *row = new QHBoxLayout();
+        row->addWidget(first);
+        row->addWidget(button);
+        row->addStretch();
+        return row;
+    };
+
+    // Image View
+    QVBoxLayout *imageView = addPage(0, "eogImageView");
+
+    QVBoxLayout *enhancements = section(imageView, tr("Image Enhancements"));
+    smoothZoomOutCheckbox = new QCheckBox(tr("Smooth images when zoomed &out"));
+    smoothZoomInCheckbox = new QCheckBox(tr("Smooth images when zoomed &in"));
+    autoRotateCheckbox = new QCheckBox(tr("&Automatic orientation"));
+    enhancements->addWidget(smoothZoomOutCheckbox);
+    enhancements->addWidget(smoothZoomInCheckbox);
+    enhancements->addWidget(autoRotateCheckbox);
+
+    // The background colour controls move here from the Window page, keeping their logic.
+    QVBoxLayout *background = section(imageView, tr("Background"));
+    ui->bgColorCheckbox->setText(tr("As custom color:"));
+    background->addLayout(colorRow(ui->bgColorCheckbox, ui->bgColorButton));
+
+    QVBoxLayout *transparent = section(imageView, tr("Transparent Parts"));
+    transparencyRadioButtons = { new QRadioButton(tr("As check &pattern")),
+                                 new QRadioButton(tr("As custom c&olor:")),
+                                 new QRadioButton(tr("As &background")) };
+    transparencyColorButton = new QPushButton();
+    transparencyColorButton->setFocusPolicy(Qt::NoFocus);
+    transparencyColorButton->setToolTip(tr("Color for Transparent Areas"));
+    transparent->addWidget(transparencyRadioButtons.at(0));
+    transparent->addLayout(colorRow(transparencyRadioButtons.at(1), transparencyColorButton));
+    transparent->addWidget(transparencyRadioButtons.at(2));
+    // As eog: the colour button is used only with "As custom color".
+    connect(transparencyRadioButtons.at(1), &QRadioButton::toggled, transparencyColorButton,
+            &QWidget::setEnabled);
+    connect(transparencyColorButton, &QPushButton::clicked, this, [this]() {
+        auto *colorDialog = new QColorDialog(transparencyColorButton->text(), this);
+        colorDialog->setWindowTitle(tr("Color for Transparent Areas"));
+        colorDialog->setWindowModality(Qt::WindowModal);
+        connect(colorDialog, &QDialog::accepted, colorDialog, [this, colorDialog] {
+            const QColor selected = colorDialog->currentColor();
+            if (selected.isValid()) {
+                modifySetting("transparencycolor", selected.name());
+                transparencyColorButton->setText(selected.name());
+                updateTransparencyColorButton();
+            }
+            colorDialog->deleteLater();
+        });
+        colorDialog->open();
+    });
+
+    QVBoxLayout *zoom = section(imageView, tr("Image Zoom"));
+    fullscreenUpscaleCheckbox = new QCheckBox(tr("E&xpand images to fit screen"));
+    zoom->addWidget(fullscreenUpscaleCheckbox);
+    imageView->addStretch();
+
+    // Slideshow
+    QVBoxLayout *slideshow = addPage(1, "eogSlideshow");
+    QVBoxLayout *sequence = section(slideshow, tr("Sequence"));
+    auto *form = new QFormLayout();
+    form->setContentsMargins(0, 0, 0, 0);
+    ui->label_5->setText(tr("&Time between images:"));
+    ui->label_5->setBuddy(ui->slideshowTimerSpinBox);
+    form->addRow(ui->label_5, ui->slideshowTimerSpinBox);
+    form->addRow(ui->label_4, ui->slideshowDirectionComboBox);
+    sequence->addLayout(form);
+    slideshowLoopCheckbox = new QCheckBox(tr("&Loop sequence"));
+    sequence->addWidget(slideshowLoopCheckbox);
+    slideshow->addStretch();
+}
+
+void QVOptionsDialog::updateTransparencyColorButton()
+{
+    QPixmap swatch(32, 32);
+    swatch.fill(QColor(transparencyColorButton->text()));
+    transparencyColorButton->setIcon(QIcon(swatch));
+    transparencyColorButton->setEnabled(transparencyRadioButtons.at(1)->isChecked());
+}
+
 void QVOptionsDialog::populateCategories(int selectedRow)
 {
     const int iconSize = 24;
@@ -512,6 +640,8 @@ void QVOptionsDialog::populateCategories(int selectedRow)
         ui->categoryList->setPalette(palette);
     }
     ui->categoryList->clear();
+    addItem(u'\ue410', tr("Image View"));
+    addItem(u'\ue41b', tr("Slideshow"));
     addItem(u'\ue069', tr("Window"));
     addItem(u'\ue3f4', tr("Image"));
     addItem(u'\ue429', tr("Miscellaneous"));

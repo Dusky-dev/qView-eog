@@ -1,6 +1,6 @@
 **qtEog** @VERSION@, a fork of qView that behaves like Eye of GNOME 50.x, made for KDE Plasma on Wayland.
 
-This is a **pre-release**. Nothing has run on a real KDE Plasma 6 session yet.
+This is a **pre-release**.
 
 Built by GitHub Actions from commit @COMMIT@.
 
@@ -47,7 +47,7 @@ Each file passed a smoke test in CI: it starts and prints its version. Earlier l
 - X11: the AppImage runs entirely from its bundle.
 - Wayland, against KWin 5.27: right app ID, the KWin shadow set up, and the first open at eog's 777×741.
 - The Flatpak runs in its sandbox; the Arch package builds, passes namcap, installs and runs.
+- KDE Plasma 6 on Wayland (the 1.0 Arch package): the first open at eog's size, one title bar, the right-click window menu, the KWin shadow, and moving, snapping, maximising and resizing the window.
 
 ## Not tested yet
-- A real KWin 6 / Plasma 6 session: first open, single title bar, KWin shadow.
-- The right-click window menu on Wayland.
+- The Flatpak on a desktop: where a deleted file goes, and what Open With lists.

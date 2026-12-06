@@ -2,18 +2,27 @@
 
 #include <QGuiApplication>
 #include <QImage>
+#include <QVariant>
 #include <QWidget>
 #include <QWindow>
 #include <cmath>
 
-QImage QVWindowPlatform::shadowSource(int radius, int strongest)
+QImage QVWindowPlatform::shadowSource(int radius, int strongest, int overlap, qreal cornerRadius)
 {
     // A soft fall-off from the window's edge, drawn by the window manager outside the window,
     // so the window itself stays opaque.
-    QImage image(2 * radius + 1, 2 * radius + 1, QImage::Format_ARGB32_Premultiplied);
+    const int side = 2 * (radius + overlap) + 1;
+    const qreal middle = radius + overlap;
+    // How far outside the window, a rectangle of pixel centres overlap from the middle with
+    // corners rounded by cornerRadius (a rounded box's distance function).
+    const qreal inner = qMax<qreal>(0, overlap - cornerRadius);
+    QImage image(side, side, QImage::Format_ARGB32_Premultiplied);
     for (int y = 0; y < image.height(); y++) {
         for (int x = 0; x < image.width(); x++) {
-            const qreal distance = std::hypot(qAbs(x - radius), qAbs(y - radius));
+            const qreal qx = qAbs(x - middle) - inner;
+            const qreal qy = qAbs(y - middle) - inner;
+            const qreal distance = qMax<qreal>(
+                    0, std::hypot(qMax<qreal>(qx, 0), qMax<qreal>(qy, 0)) - cornerRadius);
             const qreal fall = distance >= radius ? 0 : 1 - distance / radius;
             image.setPixel(x, y, qRgba(0, 0, 0, qRound(strongest * fall * fall)));
         }
@@ -91,17 +100,26 @@ bool QVWindowPlatform::showWindowMenu(QWindow *window, const QPoint &windowPos,
     return false;
 }
 
-bool QVWindowPlatform::setShadow(QWidget *window, bool on)
+bool QVWindowPlatform::setShadow(QWidget *window, bool on, int overlap, qreal cornerRadius)
 {
 #ifdef QV_WINDOW_SHADOW
     if (!window || !window->windowHandle())
         return false;
     auto *shadow = window->findChild<KWindowShadow *>("windowShadow", Qt::FindDirectChildrenOnly);
+    const QVariant shape = QVariantList({ overlap, cornerRadius });
+    if (shadow && shadow->property("shape") != shape) {
+        delete shadow;
+        shadow = nullptr;
+    }
     if (!shadow) {
         if (!on)
             return false;
+        // Corner tiles r + o square, reaching o px under the window; the edges 1 px strips
+        // outside it. KWin puts each corner tile at the shadow's outer corner (shadowitem.cpp).
         const int r = 24;
-        const QImage image = shadowSource(r);
+        const int o = overlap;
+        const int far = r + 2 * o + 1;
+        const QImage image = shadowSource(r, 110, o, cornerRadius);
         const auto tile = [&image](int x, int y, int w, int h) {
             auto made = KWindowShadowTile::Ptr::create();
             made->setImage(image.copy(x, y, w, h));
@@ -109,14 +127,15 @@ bool QVWindowPlatform::setShadow(QWidget *window, bool on)
         };
         shadow = new KWindowShadow(window);
         shadow->setObjectName("windowShadow");
-        shadow->setTopLeftTile(tile(0, 0, r, r));
-        shadow->setTopTile(tile(r, 0, 1, r));
-        shadow->setTopRightTile(tile(r + 1, 0, r, r));
-        shadow->setRightTile(tile(r + 1, r, r, 1));
-        shadow->setBottomRightTile(tile(r + 1, r + 1, r, r));
-        shadow->setBottomTile(tile(r, r + 1, 1, r));
-        shadow->setBottomLeftTile(tile(0, r + 1, r, r));
-        shadow->setLeftTile(tile(0, r, r, 1));
+        shadow->setProperty("shape", shape);
+        shadow->setTopLeftTile(tile(0, 0, r + o, r + o));
+        shadow->setTopTile(tile(r + o, 0, 1, r));
+        shadow->setTopRightTile(tile(r + o + 1, 0, r + o, r + o));
+        shadow->setRightTile(tile(far, r + o, r, 1));
+        shadow->setBottomRightTile(tile(r + o + 1, r + o + 1, r + o, r + o));
+        shadow->setBottomTile(tile(r + o, far, 1, r));
+        shadow->setBottomLeftTile(tile(0, r + o + 1, r + o, r + o));
+        shadow->setLeftTile(tile(0, r + o, r, 1));
         shadow->setPadding(QMargins(r, r, r, r));
         shadow->setWindow(window->windowHandle());
     }
@@ -128,6 +147,31 @@ bool QVWindowPlatform::setShadow(QWidget *window, bool on)
 #else
     Q_UNUSED(window)
     Q_UNUSED(on)
+    Q_UNUSED(overlap)
+    Q_UNUSED(cornerRadius)
     return false;
 #endif
+}
+
+bool QVWindowPlatform::canBeSeeThrough()
+{
+    const QString platform = QGuiApplication::platformName();
+    if (platform == "wayland" || platform == "offscreen")
+        return true;
+#ifdef QV_WINDOW_X11
+    if (platform == "xcb") {
+#  if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        Display *display = QX11Info::display();
+#  else
+        auto *x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
+        Display *display = x11 ? x11->display() : nullptr;
+#  endif
+        if (!display)
+            return false;
+        // A compositing manager owns _NET_WM_CM_Sn for its screen (the EWMH).
+        const QByteArray name = "_NET_WM_CM_S" + QByteArray::number(DefaultScreen(display));
+        return XGetSelectionOwner(display, XInternAtom(display, name.constData(), False)) != None;
+    }
+#endif
+    return false;
 }

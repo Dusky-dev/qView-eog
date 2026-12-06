@@ -1,8 +1,10 @@
+#include <QHBoxLayout>
 #include "mainwindow.h"
 #include "zoommath.h"
 #include "ui_mainwindow.h"
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
+#include "qvexif.h"
 #include "qvrenamedialog.h"
 #include "qvwindowframe.h"
 
@@ -53,7 +55,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // Initialize graphicsviewkDefaultBufferAlignment
     graphicsView = new QVGraphicsView(this);
-    centralWidget()->layout()->addWidget(graphicsView);
+    // eog's side pane at the right of the image (eog_window_construct_ui: pack2 of hpaned).
+    sidePane = new QVSidePane(this);
+    auto *imageRow = new QHBoxLayout();
+    imageRow->setContentsMargins(0, 0, 0, 0);
+    imageRow->setSpacing(0);
+    imageRow->addWidget(graphicsView, 1);
+    imageRow->addWidget(sidePane);
+    static_cast<QBoxLayout *>(centralWidget()->layout())->addLayout(imageRow);
+    connect(sidePane, &QVSidePane::closeRequested, this, &MainWindow::toggleSidePane);
+    connect(sidePane, &QVSidePane::showDetailsRequested, this, &MainWindow::showFileInfo);
 
     // eog's header-bar controls, in a slim bar under the native title bar.
     zoomBarWidget = new QVZoomBar(graphicsView, this);
@@ -65,6 +76,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(zoomBarWidget, &QVZoomBar::menuActionTriggered, this,
             [this](QAction *action) { ActionManager::actionTriggered(action, this); });
 
+    // eog's previous/next and rotate buttons over the image.
+    overlayButtons = new QVOverlayButtons(graphicsView, this);
+    fullscreenToolbar = new QVFullscreenToolbar(graphicsView, this,
+                                                [this]() { return slideshowTimer->isActive(); });
+    applySidePane();
+
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
 
@@ -75,7 +92,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     connect(graphicsView, &QVGraphicsView::cancelSlideshow, this, &MainWindow::cancelSlideshow);
     connect(graphicsView, &QVGraphicsView::currentFileRemoved, this,
             &MainWindow::currentFileRemoved);
-    connect(graphicsView, &QVGraphicsView::folderListChanged, this, &MainWindow::updateWindowTitle);
+    connect(graphicsView, &QVGraphicsView::folderListChanged, this, [this]() {
+        updateWindowTitle();
+        // One file left, or a second one added: previous/next follow (as eog's gallery actions).
+        disableActions();
+    });
 
     // Initialize escape shortcut
     escShortcut = new QShortcut(Qt::Key_Escape, this);
@@ -250,6 +271,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     qvApp->getActionManager().untrackClonedActions(menuBar());
     qvApp->getActionManager().untrackClonedActions(virtualMenu);
     qvApp->getActionManager().untrackClonedActions(zoomBarWidget->gearMenu());
+    qvApp->getActionManager().untrackClonedActions(overlayButtons->actionHolder());
+    qvApp->getActionManager().untrackClonedActions(fullscreenToolbar->actionHolder());
 
     QMainWindow::closeEvent(event);
 }
@@ -289,8 +312,10 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
     QPainter painter(this);
 
-    const QColor &backgroundColor =
-            customBackgroundColor.isValid() ? customBackgroundColor : painter.background().color();
+    // eog_window_run_fullscreen: black in fullscreen, whatever the background setting.
+    const QColor backgroundColor = isFullScreen() ? QColor(Qt::black)
+            : customBackgroundColor.isValid()     ? customBackgroundColor
+                                                  : painter.background().color();
 
     // Find the top of the viewport to account for the menu bar if it's inside the window
     // and/or the label that displays titlebar text in full screen mode.
@@ -340,6 +365,8 @@ void MainWindow::fullscreenChanged()
     }
     // Like eog's header bar, the bar is not part of the fullscreen view.
     zoomBarWidget->setVisible(!isFullscreen);
+    applySidePane();
+    fullscreenToolbar->setFullscreen(isFullscreen);
     ui->fullscreenLabel->setVisible(
             isFullscreen
             && qvApp->getSettingsManager().getBool(SettingsManager::Setting::FullScreenDetails));
@@ -427,6 +454,7 @@ void MainWindow::fileChanged()
 
     if (info->isVisible())
         refreshProperties();
+    updateSidePane();
     updateWindowTitle();
     updateWindowFilePath();
 
@@ -454,7 +482,8 @@ void MainWindow::disableActions()
                     clone->setEnabled(!lastDeletedFiles.isEmpty()
                                       && !lastDeletedFiles.top().pathInTrash.isEmpty());
                 } else if (cloneData.last() == "folderdisable") {
-                    clone->setEnabled(!getCurrentFileDetails().folderFileInfoList.isEmpty());
+                    // eog enables its gallery actions only with more than one image.
+                    clone->setEnabled(getCurrentFileDetails().folderFileInfoList.size() > 1);
                 } else if (cloneData.last() == "windowdisable") {
                     clone->setEnabled(true);
                 }
@@ -621,6 +650,9 @@ void MainWindow::setWindowSize()
         extraWidgetsSize.rheight() += menuBar()->sizeHint().height();
     if (!zoomBarWidget->isHidden())
         extraWidgetsSize.rheight() += zoomBarWidget->sizeHint().height();
+    // As eog's decoration size (window minus view): an open side pane widens the window.
+    if (!sidePane->isHidden())
+        extraWidgetsSize.rwidth() += sidePane->width();
 
     const int titlebarOverlap = getTitlebarOverlap();
     if (titlebarOverlap != 0)
@@ -849,6 +881,62 @@ void MainWindow::openContainingFolder()
 #else
     QDesktopServices::openUrl(QUrl::fromLocalFile(selectedFileInfo.absolutePath()));
 #endif
+}
+
+void MainWindow::toggleSidePane()
+{
+    // eog's sidebar setting is the application's: every window follows it.
+    QSettings settings;
+    settings.setValue("sidepane", !settings.value("sidepane", false).toBool());
+    const auto widgets = QApplication::topLevelWidgets();
+    for (QWidget *widget : widgets) {
+        if (auto *window = qobject_cast<MainWindow *>(widget))
+            window->applySidePane();
+    }
+}
+
+void MainWindow::applySidePane()
+{
+    // update_ui_visibility: shown when wanted, but never in fullscreen. Hidden by default,
+    // unlike eog's schema: the user's eog (measured for the first display) has it closed.
+    const bool wanted = QSettings().value("sidepane", false).toBool();
+    const bool visible = wanted && !windowState().testFlag(Qt::WindowFullScreen);
+    sidePane->setVisible(visible);
+    const auto clones = qvApp->getActionManager().getAllClonesOfAction("sidepane", this);
+    for (QAction *clone : clones) {
+        clone->setCheckable(true);
+        clone->setChecked(visible);
+    }
+    updateSidePane();
+}
+
+void MainWindow::updateSidePane()
+{
+    if (sidePane->isHidden())
+        return;
+    const auto &details = getCurrentFileDetails();
+    QVSidePane::Details shown;
+    if (details.isPixmapLoaded) {
+        shown.path = details.fileInfo.absoluteFilePath();
+        shown.size = details.baseImageSize;
+        shown.fileSize = details.fileInfo.size();
+        // eog_metadata_sidebar_update: the camera rows from the file's EXIF data.
+        const QVExif exif = QVExif::fromFile(shown.path);
+        shown.hasMetadata = exif.found;
+        shown.aperture = exif.aperture;
+        shown.exposure = exif.exposure;
+        shown.focalLength = exif.focalLength;
+        shown.iso = exif.iso;
+        shown.metering = exif.metering;
+        shown.camera = exif.camera;
+        if (exif.taken.isValid()) {
+            // eog_exif_util_format_date: "%a, %d %B %Y" and "%X".
+            const QLocale locale;
+            shown.date = locale.toString(exif.taken.date(), "ddd, dd MMMM yyyy");
+            shown.time = locale.toString(exif.taken.time(), "HH:mm:ss");
+        }
+    }
+    sidePane->setDetails(shown);
 }
 
 void MainWindow::showFileInfo()
@@ -1266,7 +1354,18 @@ void MainWindow::cancelSlideshow()
 
 void MainWindow::slideshowAction()
 {
-    if (qvApp->getSettingsManager().getBool(SettingsManager::Setting::SlideshowReversed))
+    const bool reversed =
+            qvApp->getSettingsManager().getBool(SettingsManager::Setting::SlideshowReversed);
+    // eog's slideshow_switch_cb: with "Loop sequence" off the slideshow ends at the last image.
+    if (!qvApp->getSettingsManager().getBool(SettingsManager::Setting::SlideshowLoop)) {
+        const auto &details = getCurrentFileDetails();
+        const int last = reversed ? 0 : int(details.folderFileInfoList.size()) - 1;
+        if (details.loadedIndexInFolder == last) {
+            cancelSlideshow();
+            return;
+        }
+    }
+    if (reversed)
         previousFile();
     else
         nextFile();
