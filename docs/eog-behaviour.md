@@ -150,6 +150,7 @@ No row is slower beyond run-to-run noise.
 | Transparent parts | behind images with an alpha channel: eog's check pattern by default (8 px squares of `#808080` and `#cccccc` in screen pixels, counted from the image's corner), a custom colour, or nothing ("As background"). Panning a transparent 4000 x 3000 image at 100% in a 1280 x 800 window: 2.5 ms a move with the pattern, 2.3 ms without | `QVGraphicsView::drawBackground` |
 | Fullscreen upscale | "Expand images to fit screen" (eog's `upscale`) decides whether fullscreen enlarges small images | `QVGraphicsView::fitInViewMarginless` |
 | Slideshow loop | "Loop sequence" (eog's `loop`): off, the slideshow stops at the last image, as `slideshow_switch_cb`; next/previous always wrap, as eog's gallery | `MainWindow::slideshowAction` |
+| File changed on disk | the image on show is read again when another program changes it, as eog's `image_file_changed_cb`: written in place, replaced (a copy renamed over it, as many editors save), or deleted and written again. The file itself is watched as well as its folder (the folder watch does not see writes in place), and the watch is renewed after every load. Changes are handled 250 ms after they settle and never mid-load; a change of attributes only (same size and modification time) is ignored. A file caught half-written shows the error until the finished file replaces it. The image is shown afresh (fitted), as `eog_window_reload_image`. Cached copies are keyed on the modification time too, so a file rewritten at the same size is not served stale. Load and navigation benches unchanged | `QVImageCore::reloadIfChangedOnDisk`, `watchCurrentFile` |
 
 ## Checked headless (xvfb and offscreen)
 
@@ -269,6 +270,8 @@ No row is slower beyond run-to-run noise.
   Reload in qView), file info (`I`). Mirror and Reset Zoom now have no default key, as
   eog has none; both can be bound in the settings.
 - eog's drag also offers "ask"; Qt has no such action.
+- eog asks before reloading a changed file only when the image has unsaved edits (a rotation
+  not yet saved); qtEog has no unsaved edits, so it always reloads without asking.
 - When the image on show is changed in place by another program, eog reloads it (or, if
   it was edited in eog, asks in an info bar). qView does not yet: a folder watch does not
   report writes to an existing file, so this needs a watch on the file itself.

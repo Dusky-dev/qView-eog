@@ -3,6 +3,7 @@
 #include <QGraphicsPixmapItem>
 #include <QImage>
 #include <QBuffer>
+#include <QSaveFile>
 #include <QScrollBar>
 #include <QRandomGenerator>
 #include <QTemporaryDir>
@@ -112,6 +113,7 @@ private slots:
     void slideshowLoopSequence();
     void transparentPartsLikeEog();
     void preferencesLikeEog();
+    void reloadsWhenFileChangesOnDisk();
 
 private:
     bool load(const QString &path);
@@ -2437,6 +2439,106 @@ void ViewBehaviourTests::preferencesLikeEog()
     QSettings().remove("shortcuts");
     qvApp->getSettingsManager().loadSettings();
     qvApp->getShortcutManager().updateShortcuts();
+}
+
+// BMP: the size of the file depends only on the image size, so a same-size rewrite is possible.
+static QByteArray imageBytes(const QSize &size, const QColor &colour)
+{
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(colour);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "BMP");
+    return bytes;
+}
+
+void ViewBehaviourTests::reloadsWhenFileChangesOnDisk()
+{
+    // eog's image_file_changed_cb: an image another program changes is read again and shown
+    // afresh (eog asks first only when the image has unsaved edits, which qtEog has none of).
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const QString path = own.filePath("changing.bmp");
+    QVERIFY(own.isValid());
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(300, 200), Qt::darkGreen));
+    }
+    // A neighbour, so a removal would show something else.
+    {
+        QFile file(own.filePath("other.bmp"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(50, 50), Qt::black));
+    }
+    QVERIFY(load(path));
+    const auto size = [this]() { return view->getCurrentFileDetails().loadedPixmapSize; };
+    const auto shownName = [this]() { return view->getCurrentFileDetails().fileInfo.fileName(); };
+    const auto writeInPlace = [&path](const QByteArray &bytes) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(bytes);
+    };
+
+    // Written in place.
+    writeInPlace(imageBytes(QSize(320, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(320, 200));
+    QVERIFY(view->isFitted());
+
+    // Replaced (written to a copy, renamed over), as many editors save.
+    {
+        QSaveFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(340, 200), Qt::darkGreen));
+        QVERIFY(file.commit());
+    }
+    QTRY_COMPARE(size(), QSize(340, 200));
+    // And again: the watch follows the new file.
+    {
+        QSaveFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(imageBytes(QSize(360, 200), Qt::darkGreen));
+        QVERIFY(file.commit());
+    }
+    QTRY_COMPARE(size(), QSize(360, 200));
+
+    // The same size, new pixels (not the cached copy).
+    const qint64 before = QFileInfo(path).size();
+    writeInPlace(imageBytes(QSize(360, 200), Qt::darkBlue));
+    QCOMPARE(QFileInfo(path).size(), before);
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(5),
+                                 QFileDevice::FileModificationTime));
+    }
+    QTRY_COMPARE(QColor(view->getLoadedPixmap().toImage().pixel(10, 10)), QColor(Qt::darkBlue));
+
+    // Caught half-written: the error shows, and the finished file replaces it.
+    writeInPlace("not an image yet");
+    QTRY_VERIFY(view->getCurrentFileDetails().errorData.hasError);
+    QCOMPARE(shownName(), QString("changing.bmp"));
+    writeInPlace(imageBytes(QSize(380, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(380, 200));
+    QVERIFY(!view->getCurrentFileDetails().errorData.hasError);
+
+    // Deleted and written again at once: still this file, read afresh.
+    QVERIFY(QFile::remove(path));
+    writeInPlace(imageBytes(QSize(400, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(400, 200));
+    QCOMPARE(shownName(), QString("changing.bmp"));
+
+    // A change of attributes only is not a reload.
+    QTest::qWait(400);
+    QSignalSpy spy(view, &QVGraphicsView::fileChanged);
+    QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup));
+    QTest::qWait(700);
+    QCOMPARE(spy.count(), 0);
+
+    // Still watched after all that.
+    writeInPlace(imageBytes(QSize(420, 200), Qt::darkGreen));
+    QTRY_COMPARE(size(), QSize(420, 200));
 }
 
 int main(int argc, char *argv[])

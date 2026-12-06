@@ -3,6 +3,7 @@
 
 #include <QFileSystemWatcher>
 #include <QObject>
+#include <QDateTime>
 #include <atomic>
 #include <QImageReader>
 #include <QPixmap>
@@ -57,6 +58,9 @@ public:
         ErrorData errorData;
         // The file has an alpha channel (eog draws its transparency pattern only then).
         bool hasAlpha = false;
+        // Size and modification time of the file as it was read.
+        qint64 loadedFileSize = -1;
+        QDateTime loadedLastModified;
 
         void updateLoadedIndexInFolder();
     };
@@ -84,6 +88,9 @@ public:
         QColorSpace targetColorSpace;
         ErrorData errorData;
         bool hasAlpha = false;
+        // The file's modification time when the read began (with fileSize, how a later change
+        // on disk is noticed).
+        QDateTime lastModified;
     };
 
     explicit QVImageCore(QObject *parent = nullptr);
@@ -98,6 +105,7 @@ public:
     void requestCachingFile(const QString &filePath, const QColorSpace &targetColorSpace);
     void addToCache(const ReadData &&readImageAndFileInfo);
     static QString getPixmapCacheKey(const QString &absoluteFilePath, const qint64 &fileSize,
+                                     const QDateTime &lastModified,
                                      const QColorSpace &targetColorSpace);
     QColorSpace getTargetColorSpace() const;
     QColorSpace detectDisplayColorSpace() const;
@@ -168,6 +176,11 @@ private:
     // Watches the current folder, as eog's list store does with a GFileMonitor.
     QFileSystemWatcher folderWatcher;
     QTimer folderChangeTimer;
+    // eog reloads the image on show when another program changes it (image_file_changed_cb).
+    QFileSystemWatcher fileWatcher;
+    QTimer fileChangeTimer;
+    void watchCurrentFile();
+    void reloadIfChangedOnDisk();
 };
 
 #endif // QVIMAGECORE_H
