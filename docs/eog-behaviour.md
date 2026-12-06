@@ -289,10 +289,9 @@ No row is slower beyond run-to-run noise.
   Preferences).
 - eog's header bar has rounded top corners and a GTK-drawn shadow; qeog's window is square,
   with a 1 px outline and KWin's shadow (other window managers draw none).
-- In fullscreen eog shows a toolbar of its own when the pointer reaches the top; qeog hides
-  the bar in fullscreen.
-- The window buttons are qeog's own (icon theme, or text), not the window manager's, and
-  always minimise, maximise, close in that order at the right.
+- The window buttons are qeog's own (icon theme, or text), not the window manager's: under
+  Plasma they follow KWin's order and sides, but not Breeze's look, and only minimise,
+  maximise and close exist.
 - Not yet ported: eog's image gallery and status bar (both hidden by default in eog), and eog's
   resizable divider beside the side pane (qtEog's pane has a fixed width).
 
