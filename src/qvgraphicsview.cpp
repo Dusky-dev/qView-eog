@@ -925,9 +925,11 @@ void QVGraphicsView::fitInViewMarginless(const QRectF &rect)
         break;
     }
 
-    // Like eog: shrink to fit but don't enlarge small images in a window; fullscreen enlarges.
+    // Like eog: shrink to fit but don't enlarge small images in a window; fullscreen enlarges
+    // unless "Expand images to fit screen" (eog's fullscreen upscale) is off.
     const bool upscale = qvGetSettingBool(PastActualSizeEnabled)
-            || window()->windowState().testFlag(Qt::WindowFullScreen);
+            || (window()->windowState().testFlag(Qt::WindowFullScreen)
+                && qvGetSettingBool(FullscreenUpscale));
     const qreal fit =
             QVZoom::fitZoom(fitSize, visibleViewportRect().size(), QVZoom::fitMargin, upscale);
 

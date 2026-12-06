@@ -3,6 +3,7 @@
 
 #include <QFileSystemWatcher>
 #include <QObject>
+#include <atomic>
 #include <QImageReader>
 #include <QPixmap>
 #include <QMovie>
@@ -145,6 +146,8 @@ private:
     QFutureWatcher<ReadData> loadFutureWatcher;
 
     int colorSpaceConversion;
+    // eog's autorotate: follow the EXIF orientation. Read by the loading threads.
+    std::atomic<bool> autoRotate { true };
 
     static QCache<QString, ReadData> imageCache;
 

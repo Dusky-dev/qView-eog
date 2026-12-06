@@ -127,7 +127,7 @@ QVImageCore::ReadData QVImageCore::readFile(const QString &fileName,
                                             const QColorSpace &targetColorSpace)
 {
     QImageReader imageReader;
-    imageReader.setAutoTransform(true);
+    imageReader.setAutoTransform(autoRotate);
 
     imageReader.setFileName(fileName);
 
@@ -767,6 +767,13 @@ void QVImageCore::settingsUpdated()
     // colorspaceconversion
     if (colorSpaceConversion != qvGetSettingInt(ColorSpaceConversion)) {
         colorSpaceConversion = qvGetSettingInt(ColorSpaceConversion);
+        changedImagePreprocessing = true;
+    }
+
+    // autorotate: cached images were read with the other orientation.
+    if (autoRotate != qvGetSettingBool(AutoRotate)) {
+        autoRotate = qvGetSettingBool(AutoRotate);
+        QVImageCore::imageCache.clear();
         changedImagePreprocessing = true;
     }
 

@@ -2,6 +2,7 @@
 #include <QtTest>
 #include <QGraphicsPixmapItem>
 #include <QImage>
+#include <QBuffer>
 #include <QScrollBar>
 #include <QRandomGenerator>
 #include <QTemporaryDir>
@@ -101,6 +102,8 @@ private slots:
     void overlayButtonsWithoutImage();
     void overlayButtonsOneImage();
     void smoothingFollowsZoomDirection();
+    void automaticOrientation();
+    void slideshowLoopSequence();
 
 private:
     bool load(const QString &path);
@@ -744,6 +747,19 @@ void ViewBehaviourTests::fullscreenEnlargesSmallImage()
     window.toggleFullScreen();
     QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
     QTRY_COMPARE(windowView->getZoomLevel(), 1.0);
+
+    // eog's "Expand images to fit screen" off: fullscreen keeps it at 100%.
+    QSettings().setValue("options/fullscreenupscale", false);
+    qvApp->getSettingsManager().loadSettings();
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QTest::qWait(200);
+    QCOMPARE(windowView->getZoomLevel(), 1.0);
+    verifyFittedAndCentred(windowView);
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QSettings().remove("options/fullscreenupscale");
+    qvApp->getSettingsManager().loadSettings();
     window.close();
 }
 
@@ -2194,6 +2210,101 @@ void ViewBehaviourTests::smoothingFollowsZoomDirection()
     QSettings().remove("options/smoothzoomin");
     QSettings().remove("options/smoothzoomout");
     qvApp->getSettingsManager().loadSettings();
+}
+
+void ViewBehaviourTests::automaticOrientation()
+{
+    // eog's "Automatic orientation": the EXIF orientation is followed, and turning it off shows
+    // the stored pixels at once (the cached copy is not reused).
+    QTemporaryDir own;
+    const QString path = own.filePath("rotated.jpg");
+    QImage stored(40, 20, QImage::Format_RGB32);
+    stored.fill(Qt::red);
+    QByteArray jpeg;
+    {
+        QBuffer buffer(&jpeg);
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(stored.save(&buffer, "JPG"));
+    }
+    // Qt's writer turns the pixels rather than tagging them, so add an EXIF segment by hand:
+    // a little-endian TIFF header and one entry, Orientation (0x0112) = 6, "rotate 90".
+    const QByteArray exif = QByteArray::fromHex("ffe10022"
+                                                "457869660000"
+                                                "49492a0008000000"
+                                                "0100"
+                                                "120103000100000006000000"
+                                                "00000000");
+    jpeg.insert(2, exif);
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(jpeg);
+    file.close();
+
+    QVERIFY(load(path));
+    QCOMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(20, 40));
+
+    QSettings().setValue("options/autorotate", false);
+    qvApp->getSettingsManager().loadSettings();
+    QTRY_COMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(40, 20));
+
+    QSettings().remove("options/autorotate");
+    qvApp->getSettingsManager().loadSettings();
+    QTRY_COMPARE(view->getCurrentFileDetails().loadedPixmapSize, QSize(20, 40));
+}
+
+void ViewBehaviourTests::slideshowLoopSequence()
+{
+    // eog's "Loop sequence": on (the default) the slideshow wraps round; off, it stops at the
+    // last image. Plain next/previous wrap either way (eog's gallery always wraps).
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    for (const char *name : { "a.png", "b.png", "c.png" }) {
+        QImage image(300, 200, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(own.filePath(name)));
+    }
+    QSettings().setValue("options/slideshowtimer", 0.1);
+    QSettings().setValue("options/slideshowloop", false);
+    qvApp->getSettingsManager().loadSettings();
+    const auto restore = qScopeGuard([]() {
+        QSettings().remove("options/slideshowtimer");
+        QSettings().remove("options/slideshowloop");
+        qvApp->getSettingsManager().loadSettings();
+    });
+
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, own.filePath("a.png"));
+    QVERIFY(windowView);
+    const auto shown = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.fileName();
+    };
+    const auto running = [&window]() {
+        const auto clones = qvApp->getActionManager().getAllClonesOfAction("slideshow", &window);
+        return !clones.isEmpty() && clones.first()->text() == MainWindow::tr("Stop S&lideshow");
+    };
+
+    window.toggleSlideshow();
+    QVERIFY(running());
+    QTRY_COMPARE(shown(), QString("c.png"));
+    QTRY_VERIFY(!running());
+    QTest::qWait(400);
+    QCOMPARE(shown(), QString("c.png"));
+
+    // Next still wraps round.
+    window.nextFile();
+    QTRY_COMPARE(shown(), QString("a.png"));
+
+    // Loop on: the slideshow goes past the end.
+    QSettings().setValue("options/slideshowloop", true);
+    qvApp->getSettingsManager().loadSettings();
+    window.lastFile();
+    QTRY_COMPARE(shown(), QString("c.png"));
+    window.toggleSlideshow();
+    QTRY_COMPARE(shown(), QString("a.png"));
+    QVERIFY(running());
+    window.toggleSlideshow();
 }
 
 int main(int argc, char *argv[])

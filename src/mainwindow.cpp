@@ -1277,7 +1277,18 @@ void MainWindow::cancelSlideshow()
 
 void MainWindow::slideshowAction()
 {
-    if (qvApp->getSettingsManager().getBool(SettingsManager::Setting::SlideshowReversed))
+    const bool reversed =
+            qvApp->getSettingsManager().getBool(SettingsManager::Setting::SlideshowReversed);
+    // eog's slideshow_switch_cb: with "Loop sequence" off the slideshow ends at the last image.
+    if (!qvApp->getSettingsManager().getBool(SettingsManager::Setting::SlideshowLoop)) {
+        const auto &details = getCurrentFileDetails();
+        const int last = reversed ? 0 : int(details.folderFileInfoList.size()) - 1;
+        if (details.loadedIndexInFolder == last) {
+            cancelSlideshow();
+            return;
+        }
+    }
+    if (reversed)
         previousFile();
     else
         nextFile();
