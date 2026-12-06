@@ -31,6 +31,7 @@
 #include <QRadioButton>
 #include "qvwindowframe.h"
 #include "qvwindowplatform.h"
+#include "qvdecorationhost.h"
 #include "qvkdelook.h"
 #include "actionmanager.h"
 #include <QLabel>
@@ -100,6 +101,7 @@ private slots:
     void mainWindowZoomBarKeys();
     void zoomBarWindowControls();
     void zoomBarKwinButtonLayout();
+    void kdeConfigCascade();
     void kdeTitleBarColors();
     void zoomBarKdeLook();
     void windowFrameEdges();
@@ -1660,6 +1662,59 @@ void ViewBehaviourTests::zoomBarWindowControls()
     // QToolBar hides an action's widget at its next layout.
     QTRY_VERIFY(bar.findChild<QToolButton *>("closeButton")->isHidden());
     QTRY_VERIFY(label->isHidden());
+}
+
+void ViewBehaviourTests::kdeConfigCascade()
+{
+    // Plasma's settings come from a cascade of files, as KConfig reads them: the config
+    // directory's, then kdedefaults (where a global theme puts its settings, and where a setting
+    // equal to it stays), then the other XDG_CONFIG_DIRS'.
+    const QDir config(qEnvironmentVariable("XDG_CONFIG_HOME"));
+    QVERIFY(config.mkpath("kdedefaults"));
+    const QString user = config.filePath("kwinrc");
+    const QString defaults = config.filePath("kdedefaults/kwinrc");
+    const QByteArray oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+    const auto restore = qScopeGuard([&]() {
+        QFile::remove(user);
+        QFile::remove(defaults);
+        qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+    });
+    const auto write = [](const QString &path, const QByteArray &text) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(text);
+    };
+    // The decoration only in kdedefaults, as a global theme sets it.
+    write(user, "[Windows]\nBorderlessMaximizedWindows=false\n");
+    write(defaults,
+          "[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
+          "theme=__aurorae__svg__WillowDark\nButtonsOnLeft=I\nButtonsOnRight=AX\n");
+    const QStringList files = QVKdeLook::configFiles("kwinrc");
+    QVERIFY(files.size() >= 2);
+    QCOMPARE(files.at(0), user);
+    QCOMPARE(files.at(1), defaults);
+    QVKdeLook::TitleBarColors colors;
+    QVDecorationConfig decoration = QVKdeLook::decorationConfig(files, colors);
+    QCOMPARE(decoration.library, QString("org.kde.kwin.aurorae"));
+    QCOMPARE(decoration.theme, QString("__aurorae__svg__WillowDark"));
+    using Layout = QPair<QString, QString>;
+    QCOMPARE(QVZoomBar::kwinButtonLayout(files), Layout("I", "AX"));
+
+    // The config directory's file wins, key by key.
+    write(user,
+          "[org.kde.kdecoration2]\nlibrary=org.kde.oxygen\nButtonsOnLeft=\nButtonsOnRight=IAX\n");
+    decoration = QVKdeLook::decorationConfig(QVKdeLook::configFiles("kwinrc"), colors);
+    QCOMPARE(decoration.library, QString("org.kde.oxygen"));
+    QCOMPARE(decoration.theme, QString("__aurorae__svg__WillowDark"));
+    QCOMPARE(QVZoomBar::kwinButtonLayout(QVKdeLook::configFiles("kwinrc")),
+             Layout(QString(), "IAX"));
+
+    // The bar under Plasma sees the decoration from kdedefaults: not Breeze, so it draws no
+    // Breeze buttons.
+    write(user, "[Windows]\nBorderlessMaximizedWindows=false\n");
+    qputenv("XDG_CURRENT_DESKTOP", "KDE");
+    QVZoomBar bar(view, nullptr);
+    QVERIFY(!bar.usesBreeze());
 }
 
 void ViewBehaviourTests::zoomBarKwinButtonLayout()

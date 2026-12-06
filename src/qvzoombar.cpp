@@ -12,14 +12,16 @@
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QLoggingCategory>
 #include <QMenu>
 #include <QPainter>
 #include <QPointer>
 #include <QtMath>
-#include <QSettings>
 #include <QHelpEvent>
 #include <QToolButton>
 #include <QToolTip>
+
+Q_LOGGING_CATEGORY(lcDecoration, "qteog.decoration", QtWarningMsg)
 
 namespace {
 // eog_zoom_entry.c's zoom_levels: the free-zoom section of the zoom menu.
@@ -389,8 +391,8 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     const auto layout = windowButtonLayout();
     if (QVKdeLook::isPlasma()) {
         const QVKdeLook::TitleBarColors colors = QVKdeLook::titleBarColors(
-                QVKdeLook::configFile("kdeglobals"), QApplication::palette(this));
-        decorationConfig = QVKdeLook::decorationConfig(QVKdeLook::configFile("kwinrc"), colors);
+                QVKdeLook::configFiles("kdeglobals"), QApplication::palette(this));
+        decorationConfig = QVKdeLook::decorationConfig(QVKdeLook::configFiles("kwinrc"), colors);
         buttonsLeft = layout.first;
         buttonsRight = layout.second;
         setKdeLook(colors);
@@ -417,10 +419,10 @@ QPair<QString, QString> QVZoomBar::windowButtonLayout()
     // Under Plasma, as KWin places its title bar buttons; elsewhere eog's (GNOME's default).
     if (!QVKdeLook::isPlasma())
         return { QString(), QStringLiteral("IAX") };
-    return kwinButtonLayout(QVKdeLook::configFile("kwinrc"));
+    return kwinButtonLayout(QVKdeLook::configFiles("kwinrc"));
 }
 
-QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
+QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QStringList &kwinrc)
 {
     // kwinrc's [org.kde.kdecoration2] ButtonsOnLeft and ButtonsOnRight, KWin's defaults "MS"
     // ("MSE" in current KWin) and "HIAX". Only minimise (I), maximise (A) and close (X) have
@@ -428,12 +430,9 @@ QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
     // from capture and spacers are left out.
     QString left = QStringLiteral("MS");
     QString right = QStringLiteral("HIAX");
-    if (!kwinrcPath.isEmpty()) {
-        QSettings kwinrc(kwinrcPath, QSettings::IniFormat);
-        kwinrc.beginGroup("org.kde.kdecoration2");
-        left = kwinrc.value("ButtonsOnLeft", left).toString();
-        right = kwinrc.value("ButtonsOnRight", right).toString();
-    }
+    const auto group = QVKdeLook::readKConfig(kwinrc).value("org.kde.kdecoration2");
+    left = group.value("ButtonsOnLeft", left);
+    right = group.value("ButtonsOnRight", right);
     QString seen;
     const auto keep = [&seen](const QString &codes) {
         QString kept;
@@ -503,16 +502,25 @@ void QVZoomBar::loadDecoration()
 #else
     if (!QVKdeLook::isPlasma())
         return;
+    // QT_LOGGING_RULES=qteog.decoration=true tells why the bar has, or hasn't, the decoration.
+    qCDebug(lcDecoration) << "kwinrc files" << QVKdeLook::configFiles("kwinrc") << "library"
+                          << decorationConfig.library << "theme" << decorationConfig.theme;
     std::unique_ptr<QVDecorationHost> host(QVKdeLook::createDecorationHost());
-    if (!host)
+    if (!host) {
+        qCDebug(lcDecoration) << "no decoration module: the bar keeps its own buttons";
         return;
+    }
     QVDecorationConfig config = decorationConfig;
     config.buttonsLeft = buttonsLeft;
     config.buttonsRight = buttonsRight;
     config.alphaChannelSupported = window()->testAttribute(Qt::WA_TranslucentBackground);
     host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
-    if (!host->load(config))
+    if (!host->load(config)) {
+        qCDebug(lcDecoration) << "the decoration didn't load, or has no buttons: the bar keeps"
+                              << "its own";
         return;
+    }
+    qCDebug(lcDecoration) << "hosted: title strip" << host->stripHeight() << "px";
     host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
 
     decoration = std::move(host);
