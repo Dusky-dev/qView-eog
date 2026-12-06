@@ -462,6 +462,11 @@ QRect QVZoomBar::stripButtonsRect(bool left) const
     return rect.isEmpty() ? QRect() : rect.toAlignedRect();
 }
 
+qreal QVZoomBar::decorationCornerRadius() const
+{
+    return decorated() ? decoration->cornerRadius() : 0;
+}
+
 QRect QVZoomBar::decorationButtonsRect(bool left) const
 {
     return stripButtonsRect(left).translated(0, decorationOffset());
@@ -520,7 +525,8 @@ void QVZoomBar::loadDecoration()
                               << "its own";
         return;
     }
-    qCDebug(lcDecoration) << "hosted: title strip" << host->stripHeight() << "px";
+    qCDebug(lcDecoration) << "hosted: title strip" << host->stripHeight() << "px, corner radius"
+                          << host->cornerRadius() << "px";
     host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
 
     decoration = std::move(host);

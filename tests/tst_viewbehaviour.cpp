@@ -3661,6 +3661,51 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
                         Qt::NoModifier);
     QApplication::sendEvent(shortArea, &release);
     QTRY_COMPARE(shortCloseSpy.count(), 1);
+
+    // A theme with rounded corners: on a window that can be see-through, the bar gives the
+    // window that radius, measured from what the decoration leaves clear (Aurorae sets none).
+    QVERIFY(themes.mkpath("QvRound"));
+    const auto removeRound =
+            qScopeGuard([themes]() { QDir(themes.filePath("QvRound")).removeRecursively(); });
+    for (const char *name : { "minimize.svg", "maximize.svg", "restore.svg", "close.svg" })
+        QVERIFY(QFile::copy(themes.filePath(QString("QvTest/") + name),
+                            themes.filePath(QString("QvRound/") + name)));
+    QByteArray round = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\">";
+    for (const auto &part : parts) {
+        const QList<QByteArray> xy = part.second.split(',');
+        if (part.first == "topleft")
+            // A quarter disc of radius 10, its centre at the corner's inner corner.
+            round += "<path id=\"decoration-topleft\" d=\"M0,10 A10,10 0 0 1 10,0 L10,10 Z\" "
+                     "fill=\"#102030\"/>";
+        else
+            round += "<rect id=\"decoration-" + part.first + "\" x=\"" + xy.at(0) + "\" y=\""
+                    + xy.at(1) + "\" width=\"10\" height=\"10\" fill=\"#102030\"/>";
+    }
+    round += "</svg>";
+    write("../QvRound/decoration.svg", round);
+    write("../QvRound/QvRoundrc",
+          "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
+          "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeTop=10\n"
+          "TitleEdgeBottom=0\nTitleEdgeLeft=10\nTitleEdgeRight=10\nTitleHeight=44\n"
+          "ButtonWidth=40\nButtonHeight=44\nButtonSpacing=0\n");
+    write("../QvRound/metadata.desktop",
+          "[Desktop Entry]\nName=QvRound\nX-KDE-PluginInfo-Name=qvround\n");
+    {
+        QFile file(kwinrc);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
+                   "theme=__aurorae__svg__QvRound\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
+                   "BorderSize=None\nBorderSizeAuto=false\n");
+    }
+    QVZoomBar roundBar(view, nullptr);
+    roundBar.setAttribute(Qt::WA_TranslucentBackground);
+    roundBar.setWindowControls(true);
+    QVERIFY(roundBar.hasHostedDecoration());
+    const qreal radius = roundBar.decorationCornerRadius();
+    QVERIFY2(qAbs(radius - 10) <= 1.5, qPrintable(QString::number(radius)));
+    // Square corners: none.
+    QVERIFY(shortBar.hasHostedDecoration());
+    QCOMPARE(shortBar.decorationCornerRadius(), 0.0);
 #endif
 }
 

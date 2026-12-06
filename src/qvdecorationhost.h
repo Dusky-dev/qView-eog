@@ -52,6 +52,9 @@ public:
     virtual void setWindow(qreal width, bool active, bool maximized, qreal devicePixelRatio) = 0;
     // The strip: the decoration's top border, as wide as the window.
     virtual qreal stripHeight() const = 0;
+    // The window's corner radius as the decoration draws it (0 for square corners, or without
+    // an alpha channel): its own, else measured from what it leaves see-through.
+    virtual qreal cornerRadius() const = 0;
     // The left and right button groups in the strip (empty when a side has none).
     virtual QRectF leftButtons() const = 0;
     virtual QRectF rightButtons() const = 0;
@@ -75,7 +78,7 @@ public:
     virtual QVDecorationHost *create() = 0;
 };
 
-#define QVDecorationHostFactory_iid "io.github.dusky_dev.qtEog.DecorationHostFactory/1"
+#define QVDecorationHostFactory_iid "io.github.dusky_dev.qtEog.DecorationHostFactory/2"
 Q_DECLARE_INTERFACE(QVDecorationHostFactory, QVDecorationHostFactory_iid)
 
 #endif // QVDECORATIONHOST_H

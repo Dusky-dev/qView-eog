@@ -63,6 +63,8 @@ public:
     bool usesBreeze() const;
     // The decoration's button groups as drawn, in the bar's coordinates (empty without one).
     QRect decorationButtonsRect(bool left) const;
+    // The hosted decoration's window corner radius (0 without one, or for square corners).
+    qreal decorationCornerRadius() const;
 
     // With the hosted decoration, as high as its strip, or as the bar's controls where they
     // need more (for the window's first size).
