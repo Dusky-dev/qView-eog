@@ -218,7 +218,7 @@ QPair<QString, QString> QVZoomBar::windowButtonLayout()
 QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
 {
     // kwinrc's [org.kde.kdecoration2] ButtonsOnLeft and ButtonsOnRight, KWin's defaults "MS"
-    // and "HIAX". Only minimise (I), maximise (A) and close (X) have buttons here; the window
+    // ("MSE" in current KWin; E, exclude from capture, has no button here either) and "HIAX". Only minimise (I), maximise (A) and close (X) have buttons here; the window
     // menu, all desktops, help, keep above/below, shade and spacers are left out.
     QString left = QStringLiteral("MS");
     QString right = QStringLiteral("HIAX");
