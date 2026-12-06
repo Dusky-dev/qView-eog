@@ -2211,9 +2211,12 @@ void ViewBehaviourTests::smoothingFollowsZoomDirection()
     QVERIFY(greyAt(3.0));
     QVERIFY(!greyAt(0.5));
 
-    // At exactly 100% nothing is smoothed.
+    // At exactly 100% nothing is smoothed (without display scaling; with it, eog smooths).
+    set(false, false);
+    QCOMPARE(greyAt(1.0), !qFuzzyCompare(view->devicePixelRatioF(), 1.0));
     set(true, true);
-    QVERIFY(!greyAt(1.0));
+    if (qFuzzyCompare(view->devicePixelRatioF(), 1.0))
+        QVERIFY(!greyAt(1.0));
 
     QSettings().remove("options/smoothzoomin");
     QSettings().remove("options/smoothzoomout");

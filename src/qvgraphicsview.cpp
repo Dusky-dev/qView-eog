@@ -762,13 +762,15 @@ void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
 bool QVGraphicsView::isSmoothingWanted() const
 {
     // eog_scroll_view's interp_type_in and interp_type_out: "Smooth images when zoomed in" and
-    // "... zoomed out". At exactly 100% there is nothing to smooth.
+    // "... zoomed out". At exactly 100% eog leaves cairo's default filter, which smooths: that
+    // matters only with display scaling (one image pixel over 1.5 device pixels, say); without
+    // it there is nothing to smooth.
     const qreal level = getZoomLevel();
     if (level > 1.0 + 1e-6)
         return qvGetSettingBool(SmoothZoomIn);
     if (level < 1.0 - 1e-6)
         return qvGetSettingBool(SmoothZoomOut);
-    return false;
+    return !qFuzzyCompare(devicePixelRatioF(), 1.0);
 }
 
 void QVGraphicsView::updateFilteringMode()
