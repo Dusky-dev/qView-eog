@@ -4,6 +4,7 @@
 #include "qvdecorationhost.h"
 #include "qvkdelook.h"
 
+#include <QImage>
 #include <QPair>
 #include <QToolBar>
 
@@ -56,10 +57,11 @@ public:
     // Plasma's decoration is Breeze (or none is set, Breeze being KWin's default), or the
     // desktop isn't Plasma: only then may the bar draw Breeze's buttons itself.
     bool usesBreeze() const;
-    // The decoration's button groups, in the bar's coordinates (empty without one).
+    // The decoration's button groups as drawn, in the bar's coordinates (empty without one).
     QRect decorationButtonsRect(bool left) const;
 
-    // With the hosted decoration, as high as its strip (for the window's first size).
+    // With the hosted decoration, as high as its strip, or as the bar's controls where they
+    // need more (for the window's first size).
     QSize sizeHint() const override;
 
     // The narrowest the bar can be with every control in view (the title gets 60 px).
@@ -95,6 +97,11 @@ private:
     void updateDecorationWindow();
     void updateDecorationGeometry();
     void updateDecorationColors();
+    QRect stripButtonsRect(bool left) const;
+    int stripHeight() const;
+    int decoratedHeight() const;
+    int decorationOffset() const;
+    QImage renderStrip(qreal devicePixelRatio) const;
 
     QVDecorationConfig decorationConfig;
     std::unique_ptr<QVDecorationHost> decoration;

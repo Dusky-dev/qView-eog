@@ -3538,6 +3538,74 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     bar.setWindowControls(false);
     QVERIFY(!bar.hasHostedDecoration());
     QCOMPARE(bar.maximumHeight(), QWIDGETSIZE_MAX);
+
+    // A strip shorter than the bar's own controls need (a small theme, a large style): the
+    // decoration is still the bar's, stretched to its height, its buttons centred in it.
+    // (A theme of its own: a theme's settings are read once.)
+    QVERIFY(themes.mkpath("QvShort"));
+    const auto removeShort =
+            qScopeGuard([themes]() { QDir(themes.filePath("QvShort")).removeRecursively(); });
+    for (const char *name :
+         { "decoration.svg", "minimize.svg", "maximize.svg", "restore.svg", "close.svg" })
+        QVERIFY(QFile::copy(themes.filePath(QString("QvTest/") + name),
+                            themes.filePath(QString("QvShort/") + name)));
+    write("../QvShort/QvShortrc",
+          "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
+          "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeTop=2\n"
+          "TitleEdgeBottom=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=14\n"
+          "ButtonWidth=40\nButtonHeight=14\nButtonSpacing=0\n");
+    write("../QvShort/metadata.desktop",
+          "[Desktop Entry]\nName=QvShort\nX-KDE-PluginInfo-Name=qvshort\n");
+    {
+        QFile file(kwinrc);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
+                   "theme=__aurorae__svg__QvShort\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
+                   "BorderSize=None\nBorderSizeAuto=false\n");
+    }
+    QVZoomBar shortBar(view, nullptr);
+    shortBar.setWindowControls(true);
+    QVERIFY(shortBar.hasHostedDecoration());
+    shortBar.resize(qMax(shortBar.controlsMinimumWidth(), 700), 50);
+    shortBar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&shortBar));
+    // As high as the controls need: the field with room around it, and the buttons.
+    QTRY_VERIFY(shortBar.height() >= shortBar.zoomField()->minimumSizeHint().height() + 2);
+    const int height = shortBar.height();
+    QVERIFY(height > 16);
+    QCOMPARE(shortBar.sizeHint().height(), height);
+    const int offset = (height - 16) / 2;
+    const QRect buttons = shortBar.decorationButtonsRect(false);
+    QCOMPARE(buttons, QRect(shortBar.width() - 120, 2 + offset, 120, 14));
+    const auto shortPixel = [&shortBar](const QPoint &pos) {
+        return shortBar.grab().toImage().pixelColor(pos * shortBar.devicePixelRatioF()).name();
+    };
+    const QPoint shortClose(buttons.right() - 20, buttons.center().y());
+    QTRY_COMPARE(shortPixel(shortClose), QString("#00ff00"));
+    // The strip fills the bar, above and below the buttons too.
+    for (const QPoint &pos :
+         { QPoint(shortBar.width() / 2, 0), QPoint(shortBar.width() / 2, height - 1),
+           QPoint(shortClose.x(), 0), QPoint(shortClose.x(), height - 1) })
+        QVERIFY2(shortPixel(pos) == QString("#102030"), qPrintable(QString::number(pos.y())));
+    // The buttons answer over the bar's whole height: its top row is on them.
+    auto *shortArea = shortBar.findChild<QWidget *>("decorationButtonsRight");
+    QVERIFY(shortArea);
+    QCOMPARE(shortArea->geometry(), QRect(buttons.left(), 0, 120, height));
+    const QPointF top(shortClose.x() - buttons.left(), 0);
+    const QPointF topGlobal = shortArea->mapToGlobal(top);
+    QEnterEvent shortEnter(top, top, topGlobal);
+    QApplication::sendEvent(shortArea, &shortEnter);
+    QTRY_COMPARE(shortPixel(shortClose), QString("#ff0000"));
+    QSignalSpy shortCloseSpy(&shortBar, &QVZoomBar::closeRequested);
+    QMouseEvent press(QEvent::MouseButtonPress, top, topGlobal, Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(shortArea, &press);
+    QVERIFY(press.isAccepted());
+    QTRY_COMPARE(shortPixel(shortClose), QString("#0000ff"));
+    QMouseEvent release(QEvent::MouseButtonRelease, top, topGlobal, Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(shortArea, &release);
+    QTRY_COMPARE(shortCloseSpy.count(), 1);
 #endif
 }
 

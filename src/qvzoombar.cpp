@@ -177,6 +177,9 @@ public:
         setMouseTracking(true);
     }
 
+    // The group's rectangle in the strip; the area spans the bar's height over it.
+    void setButtons(const QRect &strip) { buttons = strip; }
+
 protected:
     bool event(QEvent *event) override
     {
@@ -208,7 +211,13 @@ protected:
     }
 
 private:
-    QPointF toStrip(const QPointF &pos) const { return pos + geometry().topLeft(); }
+    // Across, as drawn; up and down, into the group, so the bar's whole height (its top row
+    // when maximised too) reaches the buttons.
+    QPointF toStrip(const QPointF &pos) const
+    {
+        const qreal y = buttons.top() + pos.y() * buttons.height() / qMax(1, height());
+        return QPointF(buttons.left() + pos.x(), qBound<qreal>(buttons.top(), y, buttons.bottom()));
+    }
 
     void hover(QEvent::Type type, const QPointF &pos)
     {
@@ -233,6 +242,7 @@ private:
     }
 
     QVDecorationHost *host;
+    QRect buttons;
 };
 #endif
 
@@ -445,7 +455,7 @@ bool QVZoomBar::usesBreeze() const
     return !QVKdeLook::isPlasma() || decorationConfig.library == QLatin1String("org.kde.breeze");
 }
 
-QRect QVZoomBar::decorationButtonsRect(bool left) const
+QRect QVZoomBar::stripButtonsRect(bool left) const
 {
     if (!decorated())
         return QRect();
@@ -453,11 +463,37 @@ QRect QVZoomBar::decorationButtonsRect(bool left) const
     return rect.isEmpty() ? QRect() : rect.toAlignedRect();
 }
 
+QRect QVZoomBar::decorationButtonsRect(bool left) const
+{
+    return stripButtonsRect(left).translated(0, decorationOffset());
+}
+
+int QVZoomBar::stripHeight() const
+{
+    return decorated() ? qCeil(decoration->stripHeight()) : 0;
+}
+
+int QVZoomBar::decoratedHeight() const
+{
+    // The strip, or taller where the bar's own controls need it (a short strip, a large
+    // style): the strip is then stretched to the bar and its buttons centred in it.
+    int needed = field->minimumSizeHint().height() + 2;
+    for (const QToolButton *button : findChildren<QToolButton *>())
+        if (!button->isHidden())
+            needed = qMax(needed, button->minimumSizeHint().height());
+    return qMax(stripHeight(), needed);
+}
+
+int QVZoomBar::decorationOffset() const
+{
+    return decorated() ? (decoratedHeight() - stripHeight()) / 2 : 0;
+}
+
 QSize QVZoomBar::sizeHint() const
 {
     QSize hint = QToolBar::sizeHint();
     if (decorated())
-        hint.setHeight(qCeil(decoration->stripHeight()));
+        hint.setHeight(decoratedHeight());
     return hint;
 }
 
@@ -481,9 +517,6 @@ void QVZoomBar::loadDecoration()
     if (!host->load(config))
         return;
     host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
-    // The zoom field has to fit in the strip; a strip too short for it is left unused.
-    if (host->stripHeight() < field->minimumSizeHint().height() + 2)
-        return;
 
     decoration = std::move(host);
     const QPointer<QVZoomBar> bar(this);
@@ -532,24 +565,28 @@ void QVZoomBar::updateDecorationGeometry()
         }
         return;
     }
-    // The bar is the strip, its controls fitted in it.
-    const int strip = qCeil(decoration->stripHeight());
-    setFixedHeight(strip);
-    field->setMaximumHeight(strip - 2);
+    // The bar is the strip (stretched where it is the shorter), its controls fitted in it.
+    const int height = decoratedHeight();
+    setFixedHeight(height);
+    field->setMaximumHeight(height - 2);
     for (QToolButton *button : findChildren<QToolButton *>())
-        button->setMaximumHeight(strip);
-    const QRect left = decorationButtonsRect(true);
-    const QRect right = decorationButtonsRect(false);
+        button->setMaximumHeight(height);
+    const QRect left = stripButtonsRect(true);
+    const QRect right = stripButtonsRect(false);
     if (spacerLeft)
         spacerLeft->setFixedWidth(left.isEmpty() ? 0 : left.right() + 1);
     if (spacerRight)
         spacerRight->setFixedWidth(right.isEmpty() ? 0 : qMax(0, width() - right.left()));
-    decorationLeft->setGeometry(left);
-    decorationLeft->setVisible(!left.isEmpty());
-    decorationLeft->raise();
-    decorationRight->setGeometry(right);
-    decorationRight->setVisible(!right.isEmpty());
-    decorationRight->raise();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const auto place = [height](QWidget *area, const QRect &buttons) {
+        static_cast<DecorationArea *>(area)->setButtons(buttons);
+        area->setGeometry(buttons.left(), 0, buttons.width(), height);
+        area->setVisible(!buttons.isEmpty());
+        area->raise();
+    };
+    place(decorationLeft, left);
+    place(decorationRight, right);
+#endif
     if (!stripColor.isValid() && width() > 1)
         updateDecorationColors();
 }
@@ -558,14 +595,9 @@ void QVZoomBar::updateDecorationColors()
 {
     // The API has no text colour: the strip's colour between the button groups is read back,
     // and the scheme's title bar text kept where it stands out on it, else white or black.
-    QImage image(qMax(width(), 1), qMax(height(), 1), QImage::Format_ARGB32_Premultiplied);
-    image.fill(titleBarColors.activeBackground);
-    {
-        QPainter painter(&image);
-        decoration->paint(&painter);
-    }
-    const QRect left = decorationButtonsRect(true);
-    const QRect right = decorationButtonsRect(false);
+    const QImage image = renderStrip(1);
+    const QRect left = stripButtonsRect(true);
+    const QRect right = stripButtonsRect(false);
     const int x =
             ((left.isEmpty() ? 0 : left.right()) + (right.isEmpty() ? width() : right.left())) / 2;
     stripColor = image.pixelColor(qBound(0, x, image.width() - 1), image.height() / 2);
@@ -599,8 +631,47 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
         return;
     }
     QPainter painter(this);
-    painter.fillRect(rect(), stripColor.isValid() ? stripColor : titleBarColors.activeBackground);
+    const int strip = stripHeight();
+    if (height() <= strip) {
+        painter.fillRect(rect(),
+                         stripColor.isValid() ? stripColor : titleBarColors.activeBackground);
+        decoration->paint(&painter);
+        return;
+    }
+    // A strip shorter than the bar: stretched as background (unsmoothed, its edge lines kept
+    // sharp), each button group drawn over it as it is, centred, on its neighbouring column
+    // of the strip stretched under it.
+    const qreal dpr = devicePixelRatioF();
+    const QImage image = renderStrip(dpr);
+    const auto source = [dpr](const QRect &rect) {
+        return QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
+    };
+    painter.drawImage(QRectF(0, 0, width(), height()), image, QRectF(image.rect()));
+    const int offset = decorationOffset();
+    for (const bool left : { true, false }) {
+        const QRect buttons = stripButtonsRect(left);
+        if (buttons.isEmpty())
+            continue;
+        int column = left ? buttons.right() + 1 : buttons.left() - 1;
+        if (column < 0 || column >= width())
+            column = left ? buttons.left() - 1 : buttons.right() + 1;
+        column = qBound(0, column, width() - 1);
+        painter.drawImage(QRectF(buttons.left(), 0, buttons.width(), height()), image,
+                          source(QRect(column, 0, 1, strip)));
+        painter.drawImage(QRectF(buttons.translated(0, offset)), image, source(buttons));
+    }
+}
+
+QImage QVZoomBar::renderStrip(qreal devicePixelRatio) const
+{
+    QImage image(qCeil(qMax(width(), 1) * devicePixelRatio),
+                 qCeil(qMax(stripHeight(), 1) * devicePixelRatio),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(devicePixelRatio);
+    image.fill(titleBarColors.activeBackground);
+    QPainter painter(&image);
     decoration->paint(&painter);
+    return image;
 }
 
 void QVZoomBar::resizeEvent(QResizeEvent *event)
