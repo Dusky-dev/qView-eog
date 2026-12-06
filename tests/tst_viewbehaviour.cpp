@@ -98,6 +98,7 @@ private slots:
     void mainWindowZoomBar();
     void mainWindowZoomBarKeys();
     void zoomBarWindowControls();
+    void zoomBarKwinButtonLayout();
     void windowFrameEdges();
     void windowFrameLayout();
     void windowFrameStates();
@@ -1634,6 +1635,80 @@ void ViewBehaviourTests::zoomBarWindowControls()
     // QToolBar hides an action's widget at its next layout.
     QTRY_VERIFY(bar.findChild<QToolButton *>("closeButton")->isHidden());
     QTRY_VERIFY(label->isHidden());
+}
+
+void ViewBehaviourTests::zoomBarKwinButtonLayout()
+{
+    // Under Plasma the window buttons go where KWin puts its own ([org.kde.kdecoration2]
+    // ButtonsOnLeft and ButtonsOnRight in kwinrc, "MS" and "HIAX" by default). Only minimise,
+    // maximise and close exist in the bar.
+    using Layout = QPair<QString, QString>;
+    QCOMPARE(QVZoomBar::kwinButtonLayout(QString()), Layout(QString(), "IAX"));
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const auto kwinrc = [&own](const QByteArray &text) {
+        const QString path = own.filePath("kwinrc");
+        QFile file(path);
+        file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        file.write(text);
+        return path;
+    };
+    QCOMPARE(QVZoomBar::kwinButtonLayout(kwinrc("[Windows]\nBorderless=false\n")),
+             Layout(QString(), "IAX"));
+    QCOMPARE(QVZoomBar::kwinButtonLayout(
+                     kwinrc("[org.kde.kdecoration2]\nButtonsOnLeft=XAI\nButtonsOnRight=MSH\n")),
+             Layout("XAI", QString()));
+    // Unknown codes and spacers are skipped; a button named twice stays on the left.
+    QCOMPARE(QVZoomBar::kwinButtonLayout(kwinrc("[org.kde.kdecoration2]\nButtonsOnLeft=X_M\n"
+                                                "ButtonsOnRight=FBLIAX\n")),
+             Layout("X", "IA"));
+    QCOMPARE(QVZoomBar::kwinButtonLayout(
+                     kwinrc("[org.kde.kdecoration2]\nButtonsOnLeft=\nButtonsOnRight=\n")),
+             Layout(QString(), QString()));
+
+    QVZoomBar bar(view, nullptr);
+    bar.setWindowControls(true);
+    bar.setMaximizedLook(true);
+    bar.setWindowButtonLayout("XA", "I");
+    bar.setTitle("a.png");
+    bar.resize(bar.controlsMinimumWidth() + 100, bar.sizeHint().height());
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+    const auto names = [&bar]() {
+        QList<QWidget *> shown;
+        for (QWidget *child : bar.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+            if (child->isVisible() && child->objectName() != "qt_toolbar_ext_button")
+                shown.append(child);
+        std::sort(shown.begin(), shown.end(),
+                  [](QWidget *a, QWidget *b) { return a->x() < b->x(); });
+        QStringList list;
+        for (QWidget *child : shown)
+            list << (QString(child->metaObject()->className()) == "QToolBarSeparator"
+                             ? QString("separator")
+                             : child->objectName());
+        return list;
+    };
+    QTRY_COMPARE(names(),
+                 QStringList({ "closeButton", "maximizeButton", "separator", "zoomOutButton",
+                               "zoomField", "zoomInButton", "titleLabel", "fullscreenButton",
+                               "gearButton", "separator", "minimizeButton" }));
+    // Made again, the buttons keep working and the maximised look.
+    auto *maximize = bar.findChild<QToolButton *>("maximizeButton");
+    QCOMPARE(maximize->toolTip(), QString("Restore"));
+    QSignalSpy closeSpy(&bar, &QVZoomBar::closeRequested);
+    QSignalSpy minimizeSpy(&bar, &QVZoomBar::minimizeRequested);
+    QTest::mouseClick(bar.findChild<QToolButton *>("closeButton"), Qt::LeftButton);
+    QTest::mouseClick(bar.findChild<QToolButton *>("minimizeButton"), Qt::LeftButton);
+    QCOMPARE(closeSpy.count(), 1);
+    QCOMPARE(minimizeSpy.count(), 1);
+    QCOMPARE(bar.findChildren<QToolButton *>("closeButton").size(), 1);
+
+    // No buttons at all: no separators either.
+    bar.setWindowButtonLayout(QString(), QString());
+    QTRY_COMPARE(names(),
+                 QStringList({ "zoomOutButton", "zoomField", "zoomInButton", "titleLabel",
+                               "fullscreenButton", "gearButton" }));
+    bar.setMaximizedLook(false);
 }
 
 void ViewBehaviourTests::windowFrameEdges()

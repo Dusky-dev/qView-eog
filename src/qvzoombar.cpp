@@ -13,6 +13,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QHelpEvent>
 #include <QToolButton>
 #include <QToolTip>
@@ -186,21 +188,8 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     });
     addWidget(gearButton);
 
-    windowActions << addSeparator();
-    auto *minimizeButton =
-            makeButton(this, "minimizeButton", "window-minimize", "_", tr("Minimize"));
-    connect(minimizeButton, &QToolButton::clicked, this, &QVZoomBar::minimizeRequested);
-    windowActions << addWidget(minimizeButton);
-    maximizeButton = makeButton(this, "maximizeButton", "window-maximize", QString::fromUtf8("□"),
-                                tr("Maximize"));
-    connect(maximizeButton, &QToolButton::clicked, this, &QVZoomBar::maximizeToggleRequested);
-    windowActions << addWidget(maximizeButton);
-    auto *closeButton =
-            makeButton(this, "closeButton", "window-close", QString::fromUtf8("×"), tr("Close"));
-    connect(closeButton, &QToolButton::clicked, this, &QVZoomBar::closeRequested);
-    windowActions << addWidget(closeButton);
-    for (QAction *action : qAsConst(windowActions))
-        action->setVisible(false);
+    const auto layout = windowButtonLayout();
+    setWindowButtonLayout(layout.first, layout.second);
 
     zoomOut = zoomOutButton;
     zoomIn = zoomInButton;
@@ -214,6 +203,94 @@ QVZoomBar::~QVZoomBar()
 {
     // The menu's clones are registered with the action manager; drop them before they go.
     qvApp->getActionManager().untrackClonedActions(menu);
+}
+
+QPair<QString, QString> QVZoomBar::windowButtonLayout()
+{
+    // Under Plasma, as KWin places its title bar buttons; elsewhere eog's (GNOME's default).
+    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
+    if (!desktop.split(':').contains("KDE", Qt::CaseInsensitive))
+        return { QString(), QStringLiteral("IAX") };
+    const QString config = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "kwinrc");
+    return kwinButtonLayout(config);
+}
+
+QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
+{
+    // kwinrc's [org.kde.kdecoration2] ButtonsOnLeft and ButtonsOnRight, KWin's defaults "MS"
+    // and "HIAX". Only minimise (I), maximise (A) and close (X) have buttons here; the window
+    // menu, all desktops, help, keep above/below, shade and spacers are left out.
+    QString left = QStringLiteral("MS");
+    QString right = QStringLiteral("HIAX");
+    if (!kwinrcPath.isEmpty()) {
+        QSettings kwinrc(kwinrcPath, QSettings::IniFormat);
+        kwinrc.beginGroup("org.kde.kdecoration2");
+        left = kwinrc.value("ButtonsOnLeft", left).toString();
+        right = kwinrc.value("ButtonsOnRight", right).toString();
+    }
+    QString seen;
+    const auto keep = [&seen](const QString &codes) {
+        QString kept;
+        for (const QChar code : codes) {
+            if (QStringLiteral("IAX").contains(code) && !seen.contains(code)) {
+                kept += code;
+                seen += code;
+            }
+        }
+        return kept;
+    };
+    // A button named on both sides goes where KWin's list names it first: the left.
+    const QString keptLeft = keep(left);
+    return { keptLeft, keep(right) };
+}
+
+void QVZoomBar::setWindowButtonLayout(const QString &left, const QString &right)
+{
+    // The old buttons go with their actions.
+    for (QAction *action : qAsConst(windowActions)) {
+        removeAction(action);
+        delete action;
+    }
+    windowActions.clear();
+    maximizeButton = nullptr;
+
+    const auto makeWindowButton = [this](QChar code) -> QToolButton * {
+        QToolButton *button = nullptr;
+        if (code == 'I') {
+            button = makeButton(this, "minimizeButton", "window-minimize", "_", tr("Minimize"));
+            connect(button, &QToolButton::clicked, this, &QVZoomBar::minimizeRequested);
+        } else if (code == 'A') {
+            button = makeButton(this, "maximizeButton", "window-maximize", QString::fromUtf8("□"),
+                                tr("Maximize"));
+            connect(button, &QToolButton::clicked, this, &QVZoomBar::maximizeToggleRequested);
+            maximizeButton = button;
+        } else if (code == 'X') {
+            button = makeButton(this, "closeButton", "window-close", QString::fromUtf8("×"),
+                                tr("Close"));
+            connect(button, &QToolButton::clicked, this, &QVZoomBar::closeRequested);
+        }
+        return button;
+    };
+
+    // Left: before the zoom controls, then a separator.
+    QAction *first = actions().value(0);
+    for (const QChar code : left) {
+        if (QToolButton *button = makeWindowButton(code))
+            windowActions << insertWidget(first, button);
+    }
+    if (!left.isEmpty())
+        windowActions << insertSeparator(first);
+    // Right: a separator after the menu, then the buttons.
+    if (!right.isEmpty())
+        windowActions << addSeparator();
+    for (const QChar code : right) {
+        if (QToolButton *button = makeWindowButton(code))
+            windowActions << addWidget(button);
+    }
+    for (QAction *action : qAsConst(windowActions))
+        action->setVisible(windowControls);
+    if (maximizeButton)
+        setMaximizedLook(maximizedLook);
 }
 
 void QVZoomBar::setWindowControls(bool on)
@@ -241,6 +318,9 @@ void QVZoomBar::updateTitleText()
 
 void QVZoomBar::setMaximizedLook(bool maximized)
 {
+    maximizedLook = maximized;
+    if (!maximizeButton)
+        return;
     const QString iconName = maximized ? "window-restore" : "window-maximize";
     const QIcon icon = QIcon::fromTheme(iconName + "-symbolic", QIcon::fromTheme(iconName));
     if (icon.isNull())
