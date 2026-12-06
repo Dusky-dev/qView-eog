@@ -126,6 +126,8 @@ private slots:
     void fullscreenToolbarLikeEog();
     void sidePaneLikeEog();
     void sidePaneExifLikeEog();
+    void contextMenuLikeEog();
+    void zoomBarHostedDecoration();
 
 private:
     bool load(const QString &path);
@@ -1338,8 +1340,20 @@ void ViewBehaviourTests::zoomBarControls()
                                 : action->data().toStringList().value(0));
     }
     QCOMPARE(keys,
-             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "show", "options",
+             QStringList({ "open", "openwith", "properties", "slideshow", "show", "options",
                            "about" }));
+    // eog's "Image Properties" with Alt+Return, as the gear menu names it.
+    for (QAction *action : bar.gearMenu()->actions()) {
+        if (action->data().toStringList().value(0) != "properties")
+            continue;
+        QCOMPARE(action->text(), QString("Image Prope&rties"));
+        QVERIFY(action->shortcuts().contains(QKeySequence(Qt::ALT | Qt::Key_Return)));
+    }
+
+    // Its buttons have eog's 16 px header bar icons.
+    QCOMPARE(bar.iconSize(), QSize(16, 16));
+    for (const char *name : { "zoomOutButton", "zoomInButton", "fullscreenButton", "gearButton" })
+        QCOMPARE(bar.findChild<QToolButton *>(name)->iconSize(), QSize(16, 16));
 
     // Nothing in the bar takes focus except the field, on click.
     for (QToolButton *button : bar.findChildren<QToolButton *>()) {
@@ -1436,13 +1450,13 @@ void ViewBehaviourTests::mainWindowZoomBar()
         return nullptr;
     };
     window.disableActions();
-    QVERIFY(!entry("showfileinfo")->isEnabled());
+    QVERIFY(!entry("properties")->isEnabled());
     QVERIFY(!entry("openwith")->isEnabled());
     auto *windowView = window.findChild<QVGraphicsView *>();
     QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
     window.openFile(largePath);
     QVERIFY(!spy.isEmpty() || spy.wait(10000));
-    QTRY_VERIFY(entry("showfileinfo")->isEnabled());
+    QTRY_VERIFY(entry("properties")->isEnabled());
     QVERIFY(entry("openwith")->isEnabled());
 
     // The ⋮ menu's Open With is filled in for this window like its other Open With menus.
@@ -1463,10 +1477,14 @@ void ViewBehaviourTests::mainWindowZoomBar()
     QTRY_COMPARE(entries(gearOpenWith), entries(otherOpenWith));
     QCOMPARE(bar->zoomField()->text(), QVZoom::formatPercent(windowView->getZoomLevel()));
 
-    // Choosing an entry acts on this window.
-    entry("showfileinfo")->trigger();
-    QTRY_VERIFY(window.findChild<QVInfoDialog *>()->isVisible());
-    window.findChild<QVInfoDialog *>()->close();
+    // Choosing an entry acts on this window: Image Properties shows the side pane, and
+    // hides it again.
+    auto *pane = window.findChild<QVSidePane *>("sidePane");
+    QVERIFY(!pane->isVisible());
+    entry("properties")->trigger();
+    QTRY_VERIFY(pane->isVisible());
+    entry("properties")->trigger();
+    QTRY_VERIFY(!pane->isVisible());
 
     // The ▾ list acts on this window's image.
     for (QAction *action : bar->zoomMenu()->actions())
@@ -1499,11 +1517,14 @@ void ViewBehaviourTests::mainWindowZoomBar()
     auto *secondBar = second->findChild<QVZoomBar *>();
     QAction *info = nullptr;
     for (QAction *action : secondBar->gearMenu()->actions())
-        if (action->data().toStringList().value(0) == "showfileinfo")
+        if (action->data().toStringList().value(0) == "properties")
             info = action;
     QVERIFY(info && info->isEnabled());
+    auto *secondPane = second->findChild<QVSidePane *>("sidePane");
     info->trigger();
-    QTRY_VERIFY(second->findChild<QVInfoDialog *>()->isVisible());
+    QTRY_VERIFY(secondPane->isVisible());
+    info->trigger();
+    QTRY_VERIFY(!secondPane->isVisible());
     second->close();
 }
 
@@ -3350,6 +3371,242 @@ void ViewBehaviourTests::sidePaneExifLikeEog()
     QCOMPARE(value(10), QLocale().toString(QDate(2024, 6, 15), "ddd, dd MMMM yyyy"));
     QCOMPARE(value(11), QString("14:30:05"));
     QVERIFY(pane->findChild<QPushButton *>("sidePaneShowDetails")->isVisible());
+}
+
+void ViewBehaviourTests::contextMenuLikeEog()
+{
+    // eog's view-popup-menu: Open With | Copy | Move to Trash | Properties, Show Containing
+    // Folder. (Save, Save As, Print and Set as Wallpaper: qView has no such actions.)
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    auto *menu = window.findChild<QMenu *>("contextMenu");
+    QVERIFY(menu);
+    QStringList entries;
+    for (QAction *action : menu->actions()) {
+        if (action->isSeparator())
+            entries << "|";
+        else if (action->menu())
+            entries << action->menu()->menuAction()->data().toString();
+        else
+            entries << action->data().toStringList().value(0);
+    }
+    QCOMPARE(entries,
+             QStringList({ "openwith", "|", "copy", "|", "delete", "|", "properties",
+                           "opencontainingfolder" }));
+    QCOMPARE(menu->actions().constLast()->text(), QString("Show Containing &Folder"));
+}
+
+void ViewBehaviourTests::zoomBarHostedDecoration()
+{
+#ifndef QV_TEST_DECORATION_MODULE
+    QSKIP("The window decoration module isn't built (needs KDecoration3 and KF6CoreAddons)");
+#else
+    // The module beside the test, where the bar looks for it; gone again afterwards, so other
+    // tests keep the bar's own buttons.
+    const QString module =
+            QDir(QCoreApplication::applicationDirPath()).filePath("qteog-kdecoration.so");
+    QFile::remove(module);
+    QVERIFY(QFile::copy(QV_TEST_DECORATION_MODULE, module));
+    const auto removeModule = qScopeGuard([module]() { QFile::remove(module); });
+
+    // A small Aurorae SVG theme: a dark title strip, and buttons that are green at rest, red
+    // under the pointer, blue while pressed.
+    const QDir themes(QDir(qEnvironmentVariable("XDG_DATA_HOME")).filePath("aurorae/themes"));
+    QVERIFY(themes.mkpath("QvTest"));
+    const auto removeTheme =
+            qScopeGuard([themes]() { QDir(themes.filePath("QvTest")).removeRecursively(); });
+    const auto write = [&themes](const QString &name, const QByteArray &text) {
+        QFile file(themes.filePath("QvTest/" + name));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(text);
+    };
+    QByteArray decoration = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\">";
+    const QList<QPair<QByteArray, QByteArray>> parts = {
+        { "topleft", "0,0" },     { "top", "10,0" },     { "topright", "20,0" },
+        { "left", "0,10" },       { "center", "10,10" }, { "right", "20,10" },
+        { "bottomleft", "0,20" }, { "bottom", "10,20" }, { "bottomright", "20,20" },
+    };
+    for (const auto &part : parts) {
+        const QList<QByteArray> xy = part.second.split(',');
+        decoration += "<rect id=\"decoration-" + part.first + "\" x=\"" + xy.at(0) + "\" y=\""
+                + xy.at(1) + "\" width=\"10\" height=\"10\" fill=\"#102030\"/>";
+    }
+    decoration += "</svg>";
+    write("decoration.svg", decoration);
+    const QByteArray button =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\">"
+            "<rect id=\"active-center\" x=\"0\" y=\"0\" width=\"40\" height=\"30\" "
+            "fill=\"#00ff00\"/>"
+            "<rect id=\"hover-center\" x=\"0\" y=\"40\" width=\"40\" height=\"30\" "
+            "fill=\"#ff0000\"/>"
+            "<rect id=\"pressed-center\" x=\"0\" y=\"80\" width=\"40\" height=\"30\" "
+            "fill=\"#0000ff\"/>"
+            "</svg>";
+    for (const char *name : { "minimize.svg", "maximize.svg", "restore.svg", "close.svg" })
+        write(name, button);
+    write("QvTestrc",
+          "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
+          "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeTop=4\n"
+          "TitleEdgeBottom=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=44\n"
+          "ButtonWidth=40\nButtonHeight=44\nButtonSpacing=0\n");
+    write("metadata.desktop", "[Desktop Entry]\nName=QvTest\nX-KDE-PluginInfo-Name=qvtest\n");
+
+    const QByteArray oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+    const QString kwinrc = QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("kwinrc");
+    const auto restore = qScopeGuard([&oldDesktop, kwinrc]() {
+        qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+        QFile::remove(kwinrc);
+    });
+    qputenv("XDG_CURRENT_DESKTOP", "KDE");
+    {
+        QFile file(kwinrc);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        // The older engine's name, as kwinrc may still have it: the theme runs on v2.
+        file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
+                   "theme=__aurorae__svg__QvTest\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
+                   "BorderSize=None\nBorderSizeAuto=false\n");
+    }
+
+    QVZoomBar bar(view, nullptr);
+    QVERIFY(!bar.usesBreeze());
+    bar.setWindowControls(true);
+    QVERIFY(bar.hasHostedDecoration());
+    // The decoration draws the buttons: the bar has none of its own.
+    for (const char *name : { "minimizeButton", "maximizeButton", "closeButton" })
+        QVERIFY2(!bar.findChild<QToolButton *>(name), name);
+    bar.resize(qMax(bar.controlsMinimumWidth(), 700), 50);
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+    // The bar is the strip: 44 px of title under a 4 px edge. A window sizes itself with it.
+    QTRY_COMPARE(bar.height(), 48);
+    QCOMPARE(bar.sizeHint().height(), 48);
+    QRect right = bar.decorationButtonsRect(false);
+    QVERIFY(bar.decorationButtonsRect(true).isEmpty());
+    QCOMPARE(right, QRect(bar.width() - 120, 4, 120, 44));
+
+    // Maximised, the theme's edges are its maximised ones (none here): the strip follows.
+    bar.setMaximizedLook(true);
+    QTRY_COMPARE(bar.height(), 44);
+    QCOMPARE(bar.decorationButtonsRect(false), QRect(bar.width() - 120, 0, 120, 44));
+    bar.setMaximizedLook(false);
+    QTRY_COMPARE(bar.height(), 48);
+    right = bar.decorationButtonsRect(false);
+    QCOMPARE(right.size(), QSize(120, 44));
+    QCOMPARE(right.right(), bar.width() - 1);
+    // The controls keep clear of the buttons.
+    QVERIFY(bar.findChild<QToolButton *>("gearButton")->geometry().right() < right.left());
+
+    const auto pixel = [&bar](const QPoint &pos) {
+        return bar.grab().toImage().pixelColor(pos * bar.devicePixelRatioF()).name();
+    };
+    const QPoint closeCentre(right.right() - 20, right.center().y());
+    QTRY_COMPARE(pixel(closeCentre), QString("#00ff00"));
+    QCOMPARE(pixel(QPoint(bar.width() / 2, 2)), QString("#102030"));
+    // The title stands out on the strip.
+    const QColor text = bar.titleLabel()->palette().color(QPalette::Active, QPalette::WindowText);
+    QVERIFY2(text.lightness() > 160, qPrintable(text.name()));
+
+    // Under the pointer, the button is the theme's hover one; pressing it, its pressed one;
+    // releasing on it closes.
+    auto *area = bar.findChild<QWidget *>("decorationButtonsRight");
+    QVERIFY(area && area->isVisible());
+    QSignalSpy closeSpy(&bar, &QVZoomBar::closeRequested);
+    QCOMPARE(bar.childAt(closeCentre), area);
+    const QPointF inArea = area->mapFrom(&bar, closeCentre);
+    const QPointF global = area->mapToGlobal(inArea);
+    const auto send = [area, inArea, global](QEvent::Type type, Qt::MouseButton button,
+                                             Qt::MouseButtons buttons) {
+        QMouseEvent event(type, inArea, global, button, buttons, Qt::NoModifier);
+        return QApplication::sendEvent(area, &event) && event.isAccepted();
+    };
+    QEnterEvent enter(inArea, inArea, global);
+    QApplication::sendEvent(area, &enter);
+    QTRY_COMPARE(pixel(closeCentre), QString("#ff0000"));
+    QVERIFY(send(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton));
+    QTRY_COMPARE(pixel(closeCentre), QString("#0000ff"));
+    QVERIFY(send(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton));
+    QTRY_COMPARE(closeSpy.count(), 1);
+    // Leaving puts it back.
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(area, &leave);
+    QTRY_COMPARE(pixel(closeCentre), QString("#00ff00"));
+    // With no button under the pointer a press isn't the decoration's: it goes on to the bar.
+    QVERIFY(!send(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton));
+
+    // Without the system title bar's role, the bar is the ordinary bar again.
+    bar.setWindowControls(false);
+    QVERIFY(!bar.hasHostedDecoration());
+    QCOMPARE(bar.maximumHeight(), QWIDGETSIZE_MAX);
+
+    // A strip shorter than the bar's own controls need (a small theme, a large style): the
+    // decoration is still the bar's, stretched to its height, its buttons centred in it.
+    // (A theme of its own: a theme's settings are read once.)
+    QVERIFY(themes.mkpath("QvShort"));
+    const auto removeShort =
+            qScopeGuard([themes]() { QDir(themes.filePath("QvShort")).removeRecursively(); });
+    for (const char *name :
+         { "decoration.svg", "minimize.svg", "maximize.svg", "restore.svg", "close.svg" })
+        QVERIFY(QFile::copy(themes.filePath(QString("QvTest/") + name),
+                            themes.filePath(QString("QvShort/") + name)));
+    write("../QvShort/QvShortrc",
+          "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
+          "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeTop=2\n"
+          "TitleEdgeBottom=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=14\n"
+          "ButtonWidth=40\nButtonHeight=14\nButtonSpacing=0\n");
+    write("../QvShort/metadata.desktop",
+          "[Desktop Entry]\nName=QvShort\nX-KDE-PluginInfo-Name=qvshort\n");
+    {
+        QFile file(kwinrc);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
+                   "theme=__aurorae__svg__QvShort\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
+                   "BorderSize=None\nBorderSizeAuto=false\n");
+    }
+    QVZoomBar shortBar(view, nullptr);
+    shortBar.setWindowControls(true);
+    QVERIFY(shortBar.hasHostedDecoration());
+    shortBar.resize(qMax(shortBar.controlsMinimumWidth(), 700), 50);
+    shortBar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&shortBar));
+    // As high as the controls need: the field with room around it, and the buttons.
+    QTRY_VERIFY(shortBar.height() >= shortBar.zoomField()->sizeHint().height() + 2);
+    const int height = shortBar.height();
+    QVERIFY(height > 16);
+    QCOMPARE(shortBar.sizeHint().height(), height);
+    const int offset = (height - 16) / 2;
+    const QRect buttons = shortBar.decorationButtonsRect(false);
+    QCOMPARE(buttons, QRect(shortBar.width() - 120, 2 + offset, 120, 14));
+    const auto shortPixel = [&shortBar](const QPoint &pos) {
+        return shortBar.grab().toImage().pixelColor(pos * shortBar.devicePixelRatioF()).name();
+    };
+    const QPoint shortClose(buttons.right() - 20, buttons.center().y());
+    QTRY_COMPARE(shortPixel(shortClose), QString("#00ff00"));
+    // The strip fills the bar, above and below the buttons too.
+    for (const QPoint &pos :
+         { QPoint(shortBar.width() / 2, 0), QPoint(shortBar.width() / 2, height - 1),
+           QPoint(shortClose.x(), 0), QPoint(shortClose.x(), height - 1) })
+        QVERIFY2(shortPixel(pos) == QString("#102030"), qPrintable(QString::number(pos.y())));
+    // The buttons answer over the bar's whole height: its top row is on them.
+    auto *shortArea = shortBar.findChild<QWidget *>("decorationButtonsRight");
+    QVERIFY(shortArea);
+    QCOMPARE(shortArea->geometry(), QRect(buttons.left(), 0, 120, height));
+    const QPointF top(shortClose.x() - buttons.left(), 0);
+    const QPointF topGlobal = shortArea->mapToGlobal(top);
+    QEnterEvent shortEnter(top, top, topGlobal);
+    QApplication::sendEvent(shortArea, &shortEnter);
+    QTRY_COMPARE(shortPixel(shortClose), QString("#ff0000"));
+    QSignalSpy shortCloseSpy(&shortBar, &QVZoomBar::closeRequested);
+    QMouseEvent press(QEvent::MouseButtonPress, top, topGlobal, Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(shortArea, &press);
+    QVERIFY(press.isAccepted());
+    QTRY_COMPARE(shortPixel(shortClose), QString("#0000ff"));
+    QMouseEvent release(QEvent::MouseButtonRelease, top, topGlobal, Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(shortArea, &release);
+    QTRY_COMPARE(shortCloseSpy.count(), 1);
+#endif
 }
 
 int main(int argc, char *argv[])

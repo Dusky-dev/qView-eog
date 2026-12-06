@@ -1,11 +1,15 @@
 #include "qvkdelook.h"
+#include "qvdecorationhost.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
+#include <QCoreApplication>
+#include <QFontDatabase>
 #include <QGuiApplication>
+#include <QPluginLoader>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
@@ -206,4 +210,49 @@ qreal QVKdeLook::cornerRadius(const QFont &font)
     const int smallSpacing =
             QGuiApplication::platformName() == "wayland" ? 2 : qMax(2, gridUnit(font) / 4);
     return 2.5 * smallSpacing;
+}
+
+QVDecorationConfig QVKdeLook::decorationConfig(const QString &kwinrcPath,
+                                               const TitleBarColors &colors)
+{
+    // KWin's DecorationBridge and SettingsImpl::readSettings: Breeze when no library is set.
+    const auto group = readKConfig(kwinrcPath).value("org.kde.kdecoration2");
+    QVDecorationConfig config;
+    config.library = group.value("library", "org.kde.breeze");
+    config.theme = group.value("theme");
+    config.borderSize = group.value("BorderSize", "Normal");
+    config.borderSizeAuto = group.value("BorderSizeAuto", "true").toLower() != "false";
+    config.activeTitleBar = colors.activeBackground;
+    config.inactiveTitleBar = colors.inactiveBackground;
+    config.activeForeground = colors.activeForeground;
+    config.inactiveForeground = colors.inactiveForeground;
+    config.activeFrame = colors.activeFrame;
+    config.inactiveFrame = colors.inactiveFrame;
+    config.warningForeground = colors.negative;
+    config.titleFont = QFontDatabase::systemFont(QFontDatabase::TitleFont);
+    return config;
+}
+
+QVDecorationHost *QVKdeLook::createDecorationHost()
+{
+    const QByteArray skip = qgetenv("QTEOG_NO_DECORATION_MODULE");
+    if (!skip.isEmpty() && skip != "0")
+        return nullptr;
+    QStringList folders = { QCoreApplication::applicationDirPath() };
+#ifdef QV_DECORATION_MODULE_DIR
+    folders << QStringLiteral(QV_DECORATION_MODULE_DIR);
+#endif
+    for (const QString &folder : qAsConst(folders)) {
+        const QString path = QDir(folder).filePath("qteog-kdecoration.so");
+        if (!QFileInfo::exists(path))
+            continue;
+        QPluginLoader loader(path);
+        // A module built against another Plasma version fails here, and the bar does without.
+        auto *factory = qobject_cast<QVDecorationHostFactory *>(loader.instance());
+        if (factory)
+            return factory->create();
+        qWarning("qtEog: the window decoration module didn't load: %s",
+                 qPrintable(loader.errorString()));
+    }
+    return nullptr;
 }

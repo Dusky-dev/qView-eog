@@ -27,6 +27,33 @@ jobs:
       - name: Run tests
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" ctest --test-dir build
 
+  plasma-decoration:
+    # The window decoration module against current Plasma (Arch): it uses KDecoration3's
+    # private hosting interface, which can change with any Plasma release.
+    name: Run Unit Tests (Plasma decoration module)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build tools
+        run: |
+          pacman -Syu --noconfirm --needed base-devel cmake git ninja \
+            qt6-base qt6-svg qt6-tools qt6-imageformats kwindowsystem kdecoration \
+            kcoreaddons aurorae libx11 wayland wayland-protocols xorg-server-xvfb
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DBUILD_TESTS=ON -DQV_REQUIRE_WINDOW_FEATURES=ON
+          cmake --build build
+
+      - name: Run tests
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" ctest --test-dir build --output-on-failure
+          # The hosted decoration test must have run here, not been skipped.
+          QT_QPA_PLATFORM=offscreen build/tests/viewbehaviourtests zoomBarHostedDecoration \
+            | grep -q "^PASS   : ViewBehaviourTests::zoomBarHostedDecoration()"
+
   clang-tidy:
     name: Run clang-tidy
     runs-on: ubuntu-latest

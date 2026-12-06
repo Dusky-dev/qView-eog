@@ -19,6 +19,8 @@ modules:
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DQV_REQUIRE_WINDOW_FEATURES=ON
+      # The host's decoration plugins are out of the sandbox's reach.
+      - -DQV_DECORATION_MODULE=OFF
       - -DQV_DISABLE_ONLINE_VERSION_CHECK=ON
     sources:
       - type: dir

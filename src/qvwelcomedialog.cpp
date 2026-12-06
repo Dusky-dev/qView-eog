@@ -44,9 +44,10 @@ QVWelcomeDialog::QVWelcomeDialog(QWidget *parent) : QDialog(parent), ui(new Ui::
     // set info font & text
     QFont font3 = QFont("Lato", 12 + modifier);
     font3.setStyleName("Regular");
-    const QString updateText = tr("<ul><li>Right click to access the main menu</li><li>Drag the "
-                                  "image to reposition it</li><li>Scroll to zoom in and "
-                                  "out</li><li>Use arrow keys to switch files</li></ul>");
+    const QString updateText =
+            tr("<ul><li>Click the menu button on the bar to access the main menu</li><li>Drag the "
+               "image to reposition it</li><li>Scroll to zoom in and "
+               "out</li><li>Use arrow keys to switch files</li></ul>");
     ui->infoLabel->setFont(font3);
     ui->infoLabel->setText(updateText);
 

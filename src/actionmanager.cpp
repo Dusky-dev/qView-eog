@@ -575,6 +575,8 @@ void ActionManager::actionTriggered(QAction *triggeredAction, MainWindow *releva
         relevantWindow->openContainingFolder();
     } else if (key == "showfileinfo") {
         relevantWindow->showFileInfo();
+    } else if (key == "properties") {
+        relevantWindow->toggleSidePane();
     } else if (key == "delete") {
         relevantWindow->askDeleteFile(false);
     } else if (key == "deletepermanent") {
@@ -689,6 +691,13 @@ void ActionManager::initializeActionLibrary()
             new QAction(QIcon::fromTheme("document-properties"), tr("Show File &Info"));
     showFileInfoAction->setData({ "disable" });
     actionLibrary.insert("showfileinfo", showFileInfoAction);
+
+    // eog's win.properties ("Properties" in the image's menu, "Image Properties" in the gear
+    // menu, Alt+Return): shows or hides the side pane on its Properties page.
+    auto *propertiesAction =
+            new QAction(QIcon::fromTheme("document-properties"), tr("Prope&rties"));
+    propertiesAction->setData({ "disable" });
+    actionLibrary.insert("properties", propertiesAction);
 
     auto *deleteAction = new QAction(QIcon::fromTheme("edit-delete"), tr("&Move to Trash"));
 #ifdef Q_OS_WIN
