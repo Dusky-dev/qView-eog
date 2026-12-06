@@ -655,7 +655,15 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
         column = qBound(0, column, width() - 1);
         painter.drawImage(QRectF(buttons.left(), 0, buttons.width(), height()), image,
                           source(QRect(column, 0, 1, strip)));
-        painter.drawImage(QRectF(buttons.translated(0, offset)), image, source(buttons));
+        // At a fractional scale the group's top and bottom device rows are its artwork's
+        // blended edges, which belong under the window's edge: left out.
+        QRectF target(buttons.translated(0, offset));
+        QRectF from = source(buttons);
+        if (!qFuzzyCompare(dpr, qRound(dpr))) {
+            target.adjust(0, 1 / dpr, 0, -1 / dpr);
+            from.adjust(0, 1, 0, -1);
+        }
+        painter.drawImage(target, image, from);
     }
 }
 
