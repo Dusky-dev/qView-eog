@@ -48,7 +48,10 @@ Each file passed a smoke test in CI: it starts and prints its version. Earlier l
 - Wayland, against KWin 5.27: right app ID, the KWin shadow set up, and the first open at eog's 777×741.
 - The Flatpak runs in its sandbox; the Arch package builds, passes namcap, installs and runs.
 - KDE Plasma 6 on Wayland (the 1.0 Arch package): the first open at eog's size, one title bar, the right-click window menu, the KWin shadow, and moving, snapping, maximising and resizing the window.
+- The 1.2 window decoration in a Plasma 6.8.3 container under Xvfb, with the Breeze widget style: Breeze, Oxygen and the Willow Dark Aurorae theme, hover and press, at 1×, 1.5× and 2× scaling.
 
 ## Not tested yet
+- New in 1.2, not yet seen on a Plasma desktop: the bar is drawn by the window decoration set in Plasma (KDecoration plugins such as Breeze and Oxygen, and Aurorae SVG themes). Only the Arch package does this. The AppImage and the Flatpak keep the bar's own buttons, and so do Aurorae QML themes such as Plastik. The part that hosts the decoration is tied to the Plasma version: after a Plasma update, rebuild the Arch package, or the bar falls back to its own buttons until you do.
+- Also new in 1.2, not yet seen on a Plasma desktop: eog's Properties (Image Properties, the image's Properties and Alt+Return open the side pane), eog's right-click menu and 16 px bar icons.
 - New in 1.1, not yet seen on Plasma: the bar in Breeze's look (title bar colours from the colour scheme, Breeze-drawn window buttons) and rounded window corners with the KWin shadow under them.
 - The Flatpak on a desktop: where a deleted file goes, and what Open With lists.
