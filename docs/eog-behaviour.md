@@ -296,7 +296,8 @@ No row is slower beyond run-to-run noise.
   offscreen, 57 passed + 3 skipped on xcb. The KWin gate could not run in the chroot: its KWin 6.8
   crashes when any client connects (Qt Designer as well as qtEog, with or without the system title
   bar); the container's own KWin passes the gate. The PKGBUILD builds
-  `main`, which only has this work once PR #1 is merged. Rebuild after a qt6-base update (the
+  `main`; after the merge (2026-12-06) it built from `main` as `qteog-git 1.0.r1835.g8c9584d`
+  (built only, not installed). Rebuild after a qt6-base update (the
   Wayland menu uses Qt's private headers).
 - **Flatpak** (`dist/linux/flatpak/io.github.dusky_dev.qtEog.yml`, `org.kde.Platform` 6.11): builds
   from the checkout with all three window features on; desktop file, icons and metainfo are

@@ -16,9 +16,7 @@ cd dist/linux/arch-release && makepkg -si
 ```
 
 This builds the latest tagged release (package `qteog`); the PKGBUILD is also attached to each
-release. `dist/linux/arch/PKGBUILD` (package `qteog-git`) builds the `main` branch instead. Until
-the qtEog work is merged into `main`, change `#branch=main` in it to the branch that has it;
-upstream's `main` does not build with it.
+release. `dist/linux/arch/PKGBUILD` (package `qteog-git`) builds the latest `main` instead.
 
 ### Flatpak
 
