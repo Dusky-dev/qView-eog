@@ -147,7 +147,7 @@ private:
 
     int colorSpaceConversion;
     // eog's autorotate: follow the EXIF orientation. Read by the loading threads.
-    std::atomic<bool> autoRotate { true };
+    std::atomic<bool> autoRotate{ true };
 
     static QCache<QString, ReadData> imageCache;
 
