@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QBuffer>
 #include <QSaveFile>
+#include <QMimeDatabase>
 #include <QScrollBar>
 #include <QRandomGenerator>
 #include <QTemporaryDir>
@@ -21,6 +22,7 @@
 #include "qvinfodialog.h"
 #include "qvwelcomedialog.h"
 #include "qvoptionsdialog.h"
+#include "qvsidepane.h"
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QListWidget>
@@ -116,6 +118,7 @@ private slots:
     void preferencesLikeEog();
     void reloadsWhenFileChangesOnDisk();
     void fullscreenToolbarLikeEog();
+    void sidePaneLikeEog();
 
 private:
     bool load(const QString &path);
@@ -1328,7 +1331,8 @@ void ViewBehaviourTests::zoomBarControls()
                                 : action->data().toStringList().value(0));
     }
     QCOMPARE(keys,
-             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "options", "about" }));
+             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "show", "options",
+                           "about" }));
 
     // Nothing in the bar takes focus except the field, on click.
     for (QToolButton *button : bar.findChildren<QToolButton *>()) {
@@ -2650,6 +2654,88 @@ void ViewBehaviourTests::fullscreenToolbarLikeEog()
     QVERIFY(!toolbar->isVisible());
     QCOMPARE(windowView->viewport()->cursor().shape(), Qt::ArrowCursor);
     QVERIFY(!hideTimer->isActive());
+}
+
+void ViewBehaviourTests::sidePaneLikeEog()
+{
+    // eog's side pane with its Properties page: at the right of the image, toggled with F9 or
+    // Show > Side Pane, for every window, never in fullscreen.
+    QCOMPARE(QVSidePane::formatFileSize(0), QString("0 bytes"));
+    QCOMPARE(QVSidePane::formatFileSize(1), QString("1 byte"));
+    QCOMPARE(QVSidePane::formatFileSize(999), QString("999 bytes"));
+    QCOMPARE(QVSidePane::formatFileSize(1000), QString("1.0 kB"));
+    QCOMPARE(QVSidePane::formatFileSize(1234567), QString("1.2 MB"));
+    QCOMPARE(QVSidePane::formatImageSize(QSize(300, 200)), QString::fromUtf8("300 × 200 pixels"));
+
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    QDir(own.path()).mkdir("Holiday");
+    const QString path = own.filePath("Holiday/beach.png");
+    {
+        QImage image(300, 200, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(path));
+    }
+    QSettings().remove("sidepane");
+    const auto restore = qScopeGuard([]() { QSettings().remove("sidepane"); });
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, path);
+    QVERIFY(windowView);
+    auto *pane = window.findChild<QVSidePane *>("sidePane");
+    QVERIFY(pane);
+    QVERIFY(!pane->isVisible());
+
+    // The ⋮ menu's Show > Side Pane, checkable, with F9.
+    auto *showMenu = window.findChild<QMenu *>("showMenu");
+    QVERIFY(showMenu);
+    QCOMPARE(showMenu->actions().size(), 1);
+    QAction *menuAction = showMenu->actions().first();
+    QCOMPARE(menuAction->text(), QString("S&ide Pane"));
+    QVERIFY(menuAction->shortcuts().contains(QKeySequence(Qt::Key_F9)));
+    QVERIFY(!menuAction->isChecked());
+
+    windowView->setZoomLevel(3.0);
+    QTest::keyClick(windowView, Qt::Key_F9);
+    QTRY_VERIFY(pane->isVisible());
+    QVERIFY(menuAction->isChecked());
+    QCOMPARE(QSettings().value("sidepane").toBool(), true);
+    // Opening it leaves the zoom alone.
+    QCOMPARE(windowView->getZoomLevel(), 3.0);
+    // At the right of the image, 210 px wide, with its own background.
+    QCOMPARE(pane->width(), 210);
+    QVERIFY(pane->geometry().left() >= windowView->geometry().right());
+    QCOMPARE(pane->geometry().right(), window.centralWidget()->width() - 1);
+    QVERIFY(pane->autoFillBackground());
+    // The overlay buttons stay over the image.
+    auto *next = window.findChild<QToolButton *>("overlayNext");
+    QVERIFY(next->geometry().right() < windowView->width());
+
+    const auto value = [pane](int row) {
+        return pane->findChild<QLabel *>("sidePaneValue" + QString::number(row))->text();
+    };
+    QCOMPARE(value(0), QString::fromUtf8("300 × 200 pixels"));
+    QCOMPARE(value(1), QMimeDatabase().mimeTypeForName("image/png").comment());
+    QCOMPARE(value(2), QVSidePane::formatFileSize(QFileInfo(path).size()));
+    QVERIFY(value(3).contains(">Holiday</a>"));
+    // No metadata in this file: no Show Details.
+    QVERIFY(!pane->findChild<QPushButton *>("sidePaneShowDetails")->isVisible());
+
+    // Not in fullscreen; back after.
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QVERIFY(!pane->isVisible());
+    window.toggleFullScreen();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QTRY_VERIFY(pane->isVisible());
+
+    // Its close button hides it, for good.
+    pane->findChild<QToolButton *>("sidePaneClose")->click();
+    QVERIFY(!pane->isVisible());
+    QVERIFY(!menuAction->isChecked());
+    QCOMPARE(QSettings().value("sidepane").toBool(), false);
+    QCOMPARE(windowView->getZoomLevel(), 3.0);
 }
 
 int main(int argc, char *argv[])

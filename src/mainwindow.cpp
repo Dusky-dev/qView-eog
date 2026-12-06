@@ -1,3 +1,4 @@
+#include <QHBoxLayout>
 #include "mainwindow.h"
 #include "zoommath.h"
 #include "ui_mainwindow.h"
@@ -53,7 +54,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // Initialize graphicsviewkDefaultBufferAlignment
     graphicsView = new QVGraphicsView(this);
-    centralWidget()->layout()->addWidget(graphicsView);
+    // eog's side pane at the right of the image (eog_window_construct_ui: pack2 of hpaned).
+    sidePane = new QVSidePane(this);
+    auto *imageRow = new QHBoxLayout();
+    imageRow->setContentsMargins(0, 0, 0, 0);
+    imageRow->setSpacing(0);
+    imageRow->addWidget(graphicsView, 1);
+    imageRow->addWidget(sidePane);
+    static_cast<QBoxLayout *>(centralWidget()->layout())->addLayout(imageRow);
+    connect(sidePane, &QVSidePane::closeRequested, this, &MainWindow::toggleSidePane);
+    connect(sidePane, &QVSidePane::showDetailsRequested, this, &MainWindow::showFileInfo);
 
     // eog's header-bar controls, in a slim bar under the native title bar.
     zoomBarWidget = new QVZoomBar(graphicsView, this);
@@ -69,6 +79,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     overlayButtons = new QVOverlayButtons(graphicsView, this);
     fullscreenToolbar = new QVFullscreenToolbar(graphicsView, this,
                                                 [this]() { return slideshowTimer->isActive(); });
+    applySidePane();
 
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
@@ -353,6 +364,7 @@ void MainWindow::fullscreenChanged()
     }
     // Like eog's header bar, the bar is not part of the fullscreen view.
     zoomBarWidget->setVisible(!isFullscreen);
+    applySidePane();
     fullscreenToolbar->setFullscreen(isFullscreen);
     ui->fullscreenLabel->setVisible(
             isFullscreen
@@ -441,6 +453,7 @@ void MainWindow::fileChanged()
 
     if (info->isVisible())
         refreshProperties();
+    updateSidePane();
     updateWindowTitle();
     updateWindowFilePath();
 
@@ -636,6 +649,9 @@ void MainWindow::setWindowSize()
         extraWidgetsSize.rheight() += menuBar()->sizeHint().height();
     if (!zoomBarWidget->isHidden())
         extraWidgetsSize.rheight() += zoomBarWidget->sizeHint().height();
+    // As eog's decoration size (window minus view): an open side pane widens the window.
+    if (!sidePane->isHidden())
+        extraWidgetsSize.rwidth() += sidePane->width();
 
     const int titlebarOverlap = getTitlebarOverlap();
     if (titlebarOverlap != 0)
@@ -864,6 +880,47 @@ void MainWindow::openContainingFolder()
 #else
     QDesktopServices::openUrl(QUrl::fromLocalFile(selectedFileInfo.absolutePath()));
 #endif
+}
+
+void MainWindow::toggleSidePane()
+{
+    // eog's sidebar setting is the application's: every window follows it.
+    QSettings settings;
+    settings.setValue("sidepane", !settings.value("sidepane", false).toBool());
+    const auto widgets = QApplication::topLevelWidgets();
+    for (QWidget *widget : widgets) {
+        if (auto *window = qobject_cast<MainWindow *>(widget))
+            window->applySidePane();
+    }
+}
+
+void MainWindow::applySidePane()
+{
+    // update_ui_visibility: shown when wanted, but never in fullscreen. Hidden by default,
+    // unlike eog's schema: the user's eog (measured for the first display) has it closed.
+    const bool wanted = QSettings().value("sidepane", false).toBool();
+    const bool visible = wanted && !windowState().testFlag(Qt::WindowFullScreen);
+    sidePane->setVisible(visible);
+    const auto clones = qvApp->getActionManager().getAllClonesOfAction("sidepane", this);
+    for (QAction *clone : clones) {
+        clone->setCheckable(true);
+        clone->setChecked(visible);
+    }
+    updateSidePane();
+}
+
+void MainWindow::updateSidePane()
+{
+    if (sidePane->isHidden())
+        return;
+    const auto &details = getCurrentFileDetails();
+    QVSidePane::Details shown;
+    if (details.isPixmapLoaded) {
+        shown.path = details.fileInfo.absoluteFilePath();
+        shown.size = details.baseImageSize;
+        shown.fileSize = details.fileInfo.size();
+    }
+    sidePane->setDetails(shown);
 }
 
 void MainWindow::showFileInfo()

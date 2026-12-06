@@ -7,6 +7,7 @@
 #include "qvzoombar.h"
 #include "qvoverlaybuttons.h"
 #include "qvfullscreentoolbar.h"
+#include "qvsidepane.h"
 #include "openwith.h"
 
 #include <QMainWindow>
@@ -146,6 +147,8 @@ public slots:
 
     void toggleSlideshow();
 
+    void toggleSidePane();
+
     void slideshowAction();
 
     void cancelSlideshow();
@@ -189,6 +192,9 @@ private:
     QVZoomBar *zoomBarWidget;
     QVOverlayButtons *overlayButtons;
     QVFullscreenToolbar *fullscreenToolbar;
+    QVSidePane *sidePane;
+    void applySidePane();
+    void updateSidePane();
 
     QMenu *contextMenu;
     QMenu *virtualMenu;

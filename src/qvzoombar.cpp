@@ -163,6 +163,11 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     menu->addSeparator();
     actionManager.addCloneOfAction(menu, "slideshow");
     menu->addSeparator();
+    QMenu *showMenu = menu->addMenu(tr("Sho&w"));
+    showMenu->setObjectName("showMenu");
+    showMenu->menuAction()->setData("show");
+    actionManager.addCloneOfAction(showMenu, "sidepane");
+    menu->addSeparator();
     actionManager.addCloneOfAction(menu, "options");
     actionManager.addCloneOfAction(menu, "about");
     // The window holds every action's shortcut already; copies here would clash with them
