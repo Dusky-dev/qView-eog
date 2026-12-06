@@ -3447,7 +3447,7 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
         write(name, button);
     write("QvTestrc",
           "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
-          "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeTop=0\n"
+          "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeTop=4\n"
           "TitleEdgeBottom=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=34\n"
           "ButtonWidth=40\nButtonHeight=34\nButtonSpacing=0\n");
     write("metadata.desktop", "[Desktop Entry]\nName=QvTest\nX-KDE-PluginInfo-Name=qvtest\n");
@@ -3478,10 +3478,20 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     bar.resize(qMax(bar.controlsMinimumWidth(), 700), 50);
     bar.show();
     QVERIFY(QTest::qWaitForWindowExposed(&bar));
-    // The bar is the strip, 34 px high.
-    QTRY_COMPARE(bar.height(), 34);
-    const QRect right = bar.decorationButtonsRect(false);
+    // The bar is the strip: 34 px of title under a 4 px edge. A window sizes itself with it.
+    QTRY_COMPARE(bar.height(), 38);
+    QCOMPARE(bar.sizeHint().height(), 38);
+    QRect right = bar.decorationButtonsRect(false);
     QVERIFY(bar.decorationButtonsRect(true).isEmpty());
+    QCOMPARE(right, QRect(bar.width() - 120, 4, 120, 34));
+
+    // Maximised, the theme's edges are its maximised ones (none here): the strip follows.
+    bar.setMaximizedLook(true);
+    QTRY_COMPARE(bar.height(), 34);
+    QCOMPARE(bar.decorationButtonsRect(false), QRect(bar.width() - 120, 0, 120, 34));
+    bar.setMaximizedLook(false);
+    QTRY_COMPARE(bar.height(), 38);
+    right = bar.decorationButtonsRect(false);
     QCOMPARE(right.size(), QSize(120, 34));
     QCOMPARE(right.right(), bar.width() - 1);
     // The controls keep clear of the buttons.
@@ -3490,7 +3500,7 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     const auto pixel = [&bar](const QPoint &pos) {
         return bar.grab().toImage().pixelColor(pos * bar.devicePixelRatioF()).name();
     };
-    const QPoint closeCentre(right.right() - 20, 17);
+    const QPoint closeCentre(right.right() - 20, right.center().y());
     QTRY_COMPARE(pixel(closeCentre), QString("#00ff00"));
     QCOMPARE(pixel(QPoint(bar.width() / 2, 2)), QString("#102030"));
     // The title stands out on the strip.
@@ -3527,7 +3537,7 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     // Without the system title bar's role, the bar is the ordinary bar again.
     bar.setWindowControls(false);
     QVERIFY(!bar.hasHostedDecoration());
-    QVERIFY(bar.height() != 34 || bar.maximumHeight() == QWIDGETSIZE_MAX);
+    QCOMPARE(bar.maximumHeight(), QWIDGETSIZE_MAX);
 #endif
 }
 

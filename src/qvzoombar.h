@@ -59,6 +59,9 @@ public:
     // The decoration's button groups, in the bar's coordinates (empty without one).
     QRect decorationButtonsRect(bool left) const;
 
+    // With the hosted decoration, as high as its strip (for the window's first size).
+    QSize sizeHint() const override;
+
     // The narrowest the bar can be with every control in view (the title gets 60 px).
     int controlsMinimumWidth() const;
     QLabel *titleLabel() const { return title; }
@@ -89,7 +92,6 @@ private:
     void updateTitleText();
     bool decorated() const { return decoration && windowControls; }
     void loadDecoration();
-    void dropDecoration();
     void updateDecorationWindow();
     void updateDecorationGeometry();
     void updateDecorationColors();

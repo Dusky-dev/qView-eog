@@ -163,6 +163,7 @@ private:
     bool maximized = false;
 };
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 // Over one of the decoration's button groups: the pointer goes to the decoration (hover, then
 // presses and releases a button takes); what no button takes goes on to the bar, which moves
 // the window from it.
@@ -233,6 +234,7 @@ private:
 
     QVDecorationHost *host;
 };
+#endif
 
 // WCAG's contrast ratio of two colours.
 qreal contrast(const QColor &a, const QColor &b)
@@ -451,9 +453,21 @@ QRect QVZoomBar::decorationButtonsRect(bool left) const
     return rect.isEmpty() ? QRect() : rect.toAlignedRect();
 }
 
+QSize QVZoomBar::sizeHint() const
+{
+    QSize hint = QToolBar::sizeHint();
+    if (decorated())
+        hint.setHeight(qCeil(decoration->stripHeight()));
+    return hint;
+}
+
 void QVZoomBar::loadDecoration()
 {
     decorationTried = true;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // The module is built for Qt 6 only.
+    return;
+#else
     if (!QVKdeLook::isPlasma())
         return;
     std::unique_ptr<QVDecorationHost> host(QVKdeLook::createDecorationHost());
@@ -495,15 +509,7 @@ void QVZoomBar::loadDecoration()
     };
     decorationLeft = new DecorationArea(this, decoration.get(), "decorationButtonsLeft");
     decorationRight = new DecorationArea(this, decoration.get(), "decorationButtonsRight");
-}
-
-void QVZoomBar::dropDecoration()
-{
-    delete decorationLeft;
-    delete decorationRight;
-    decorationLeft = nullptr;
-    decorationRight = nullptr;
-    decoration.reset();
+#endif
 }
 
 void QVZoomBar::updateDecorationWindow()

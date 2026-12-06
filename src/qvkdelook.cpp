@@ -242,7 +242,7 @@ QVDecorationHost *QVKdeLook::createDecorationHost()
 #ifdef QV_DECORATION_MODULE_DIR
     folders << QStringLiteral(QV_DECORATION_MODULE_DIR);
 #endif
-    for (const QString &folder : std::as_const(folders)) {
+    for (const QString &folder : qAsConst(folders)) {
         const QString path = QDir(folder).filePath("qteog-kdecoration.so");
         if (!QFileInfo::exists(path))
             continue;
