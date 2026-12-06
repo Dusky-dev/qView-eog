@@ -35,6 +35,7 @@
 #include <QMenu>
 #include <QToolButton>
 #include <QToolTip>
+#include <QTimer>
 
 // Sorts first: the Open With menus show only 10 apps.
 static const QString fakeViewerName = QStringLiteral("0 qeog test viewer");
@@ -114,6 +115,7 @@ private slots:
     void transparentPartsLikeEog();
     void preferencesLikeEog();
     void reloadsWhenFileChangesOnDisk();
+    void fullscreenToolbarLikeEog();
 
 private:
     bool load(const QString &path);
@@ -2539,6 +2541,115 @@ void ViewBehaviourTests::reloadsWhenFileChangesOnDisk()
     // Still watched after all that.
     writeInPlace(imageBytes(QSize(420, 200), Qt::darkGreen));
     QTRY_COMPARE(size(), QSize(420, 200));
+}
+
+void ViewBehaviourTests::fullscreenToolbarLikeEog()
+{
+    // eog's fullscreen popup: in fullscreen only, the top 5 px of the screen bring a toolbar
+    // down; it goes 2 s after the pointer last moved (not while the pointer is on it), and
+    // the pointer is hidden with it.
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    for (const char *name : { "a.png", "b.png", "c.png" }) {
+        QImage image(300, 200, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(own.filePath(name)));
+    }
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    QVGraphicsView *windowView = openInActiveWindow(window, own.filePath("a.png"));
+    QVERIFY(windowView);
+    auto *toolbar = window.findChild<QFrame *>("fullscreenToolbar");
+    QVERIFY(toolbar);
+    QCOMPARE(toolbar->parentWidget(), windowView);
+    const auto button = [&window](const char *name) {
+        return window.findChild<QToolButton *>(name);
+    };
+    const auto shownName = [windowView]() {
+        return windowView->getCurrentFileDetails().fileInfo.fileName();
+    };
+    auto *hideTimer = toolbar->findChild<QTimer *>("fullscreenHideTimer");
+    QVERIFY(hideTimer);
+
+    // Not in a window.
+    movePointer(windowView, QPoint(300, 2));
+    QTest::qWait(300);
+    QVERIFY(!toolbar->isVisible());
+
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.windowState().testFlag(Qt::WindowFullScreen));
+    QVERIFY(!toolbar->isVisible());
+    // Below the top 5 px: nothing.
+    movePointer(windowView, QPoint(300, 5));
+    QTest::qWait(300);
+    QVERIFY(!toolbar->isVisible());
+    // In them: it slides down across the top.
+    movePointer(windowView, QPoint(300, 4));
+    QTRY_VERIFY(toolbar->isVisible());
+    QTRY_COMPARE(toolbar->pos(), QPoint(0, 0));
+    QCOMPARE(toolbar->width(), windowView->width());
+    if (!qEnvironmentVariableIsEmpty("QTEOG_SHOT_DIR"))
+        window.grab().save(qEnvironmentVariable("QTEOG_SHOT_DIR") + "/fullscreen-toolbar.png");
+
+    // eog's buttons, through the window's actions.
+    for (const char *name :
+         { "fullscreenFirst", "fullscreenPrevious", "fullscreenNext", "fullscreenLast",
+           "fullscreenZoomIn", "fullscreenZoomOut", "fullscreenNormalSize", "fullscreenBestFit",
+           "fullscreenRotateLeft", "fullscreenRotateRight", "fullscreenPause", "fullscreenLeave" })
+        QVERIFY2(button(name) && button(name)->isVisible(), name);
+    QVERIFY(button("fullscreenLeave")->x() + button("fullscreenLeave")->width()
+            > toolbar->width() - 20);
+    button("fullscreenNext")->click();
+    QTRY_COMPARE(shownName(), QString("b.png"));
+    button("fullscreenLast")->click();
+    QTRY_COMPARE(shownName(), QString("c.png"));
+    button("fullscreenFirst")->click();
+    QTRY_COMPARE(shownName(), QString("a.png"));
+    QTRY_VERIFY(button("fullscreenBestFit")->isChecked());
+    button("fullscreenZoomIn")->click();
+    QVERIFY(!windowView->isFitted());
+    QVERIFY(!button("fullscreenBestFit")->isChecked());
+    button("fullscreenBestFit")->click();
+    QVERIFY(windowView->isFitted());
+    QVERIFY(button("fullscreenBestFit")->isChecked());
+    // Pause is pressed while no slideshow runs.
+    QVERIFY(button("fullscreenPause")->isChecked());
+    button("fullscreenPause")->click();
+    QVERIFY(!button("fullscreenPause")->isChecked());
+    button("fullscreenPause")->click();
+    QVERIFY(button("fullscreenPause")->isChecked());
+
+    // The pointer on the toolbar keeps it.
+    QEvent enter(QEvent::Enter);
+    QApplication::sendEvent(toolbar, &enter);
+    QVERIFY(!hideTimer->isActive());
+    QTest::qWait(2300);
+    QVERIFY(toolbar->isVisible());
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(toolbar, &leave);
+    QVERIFY(hideTimer->isActive());
+
+    // Moves lower down keep it; 2 s after the last one it goes, and the pointer with it.
+    movePointer(windowView, QPoint(300, 300));
+    QTest::qWait(1500);
+    movePointer(windowView, QPoint(310, 300));
+    QTest::qWait(1000);
+    QVERIFY(toolbar->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!toolbar->isVisible(), 3000);
+    QCOMPARE(windowView->viewport()->cursor().shape(), Qt::BlankCursor);
+    movePointer(windowView, QPoint(320, 300));
+    QCOMPARE(windowView->viewport()->cursor().shape(), Qt::ArrowCursor);
+    QVERIFY(!toolbar->isVisible());
+
+    // Leave Fullscreen.
+    movePointer(windowView, QPoint(300, 0));
+    QTRY_VERIFY(toolbar->isVisible());
+    button("fullscreenLeave")->click();
+    QTRY_VERIFY(!window.windowState().testFlag(Qt::WindowFullScreen));
+    QVERIFY(!toolbar->isVisible());
+    QCOMPARE(windowView->viewport()->cursor().shape(), Qt::ArrowCursor);
+    QVERIFY(!hideTimer->isActive());
 }
 
 int main(int argc, char *argv[])

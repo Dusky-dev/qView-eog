@@ -67,6 +67,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // eog's previous/next and rotate buttons over the image.
     overlayButtons = new QVOverlayButtons(graphicsView, this);
+    fullscreenToolbar = new QVFullscreenToolbar(graphicsView, this,
+                                                [this]() { return slideshowTimer->isActive(); });
 
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
@@ -258,6 +260,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     qvApp->getActionManager().untrackClonedActions(virtualMenu);
     qvApp->getActionManager().untrackClonedActions(zoomBarWidget->gearMenu());
     qvApp->getActionManager().untrackClonedActions(overlayButtons->actionHolder());
+    qvApp->getActionManager().untrackClonedActions(fullscreenToolbar->actionHolder());
 
     QMainWindow::closeEvent(event);
 }
@@ -350,6 +353,7 @@ void MainWindow::fullscreenChanged()
     }
     // Like eog's header bar, the bar is not part of the fullscreen view.
     zoomBarWidget->setVisible(!isFullscreen);
+    fullscreenToolbar->setFullscreen(isFullscreen);
     ui->fullscreenLabel->setVisible(
             isFullscreen
             && qvApp->getSettingsManager().getBool(SettingsManager::Setting::FullScreenDetails));

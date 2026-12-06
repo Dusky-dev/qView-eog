@@ -11,6 +11,7 @@ set(TEST_SOURCES
     ../src/qvgraphicsview.cpp
     ../src/qvzoombar.cpp
     ../src/qvoverlaybuttons.cpp
+    ../src/qvfullscreentoolbar.cpp
     ../src/qvwindowframe.cpp
     ../src/qvwindowplatform.cpp
     ../src/qvoptionsdialog.cpp
