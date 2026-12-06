@@ -70,24 +70,42 @@ private:
     QWidget *window;
 };
 
-// The window's 1 px edge, lighter than the window on a dark theme, darker on a light one.
+// The window's 1 px edge: under Plasma Breeze's (the title bar's frame colour mixed towards
+// the text colour by the scheme's frame contrast), elsewhere lighter than the window on a dark
+// theme, darker on a light one.
 class Outline : public QWidget
 {
 public:
-    explicit Outline(QWidget *window) : QWidget(window)
+    Outline(QWidget *window, QVZoomBar *bar) : QWidget(window), bar(bar)
     {
         setObjectName("frameOutline");
         setAttribute(Qt::WA_TransparentForMouseEvents);
     }
 
-protected:
-    void paintEvent(QPaintEvent *) override
+    QColor color() const
     {
+        if (bar->hasKdeLook()) {
+            const QVKdeLook::TitleBarColors &colors = bar->kdeColors();
+            return QVKdeLook::mix(isActiveWindow() ? colors.activeFrame : colors.inactiveFrame,
+                                  QApplication::palette().color(QPalette::Text),
+                                  colors.frameContrast);
+        }
         const QColor background = palette().color(QPalette::Window);
-        QPainter(this).fillRect(rect(),
-                                background.lightness() < 128 ? background.lighter(170)
-                                                             : background.darker(140));
+        return background.lightness() < 128 ? background.lighter(170) : background.darker(140);
     }
+
+protected:
+    void changeEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::ActivationChange)
+            update();
+        QWidget::changeEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(rect(), color()); }
+
+private:
+    QVZoomBar *bar;
 };
 
 QPoint eventPos(const QMouseEvent *event)
@@ -160,7 +178,7 @@ QVWindowFrame::QVWindowFrame(QMainWindow *window, QVZoomBar *bar)
 
     for (const char *name : { "gripTop", "gripBottom", "gripLeft", "gripRight" })
         grips.append(new Grip(window, name));
-    outline = new Outline(window);
+    outline = new Outline(window, bar);
 
     window->installEventFilter(this);
     bar->installEventFilter(this);

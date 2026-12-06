@@ -4,6 +4,7 @@
 #include "zoommath.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QIcon>
@@ -14,7 +15,6 @@
 #include <QMenu>
 #include <QPainter>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QHelpEvent>
 #include <QToolButton>
 #include <QToolTip>
@@ -65,6 +65,98 @@ public:
 };
 
 constexpr int titleMinimumWidth = 60;
+
+// A window button drawn as Breeze draws its own (breezebutton.cpp, Button::drawIcon): the
+// symbol in the title bar's text colour; on hover a round backdrop in that colour with the
+// symbol in the bar's colour, red behind the close button; darker while pressed. Breeze's fade
+// in and out is left out.
+class BreezeButton : public QToolButton
+{
+public:
+    enum Kind { Minimize, Maximize, Close };
+
+    BreezeButton(QWidget *parent, Kind kind, const QColor &negative)
+        : QToolButton(parent), kind(kind), negative(negative)
+    {
+        setAttribute(Qt::WA_Hover);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+    void setMaximized(bool on)
+    {
+        maximized = on;
+        update();
+    }
+
+    QSize sizeHint() const override
+    {
+        const int size = QVKdeLook::buttonSize(font());
+        return { size, size };
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const QColor bar = palette().color(QPalette::Window);
+        const QColor text = palette().color(QPalette::WindowText);
+        QColor backdrop;
+        QColor symbol = text;
+        if (isDown()) {
+            backdrop = kind == Close ? negative.darker() : QVKdeLook::mix(bar, text, 0.3);
+            symbol = bar;
+        } else if (underMouse() && isEnabled()) {
+            backdrop = kind == Close ? (isActiveWindow() ? negative.lighter() : negative) : text;
+            symbol = bar;
+        }
+
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        // Breeze's units: the button is 20 wide, the drawing fills (0, 0, 18, 18) inside it.
+        const QSizeF size = this->size();
+        const qreal side = qMin(size.width(), size.height());
+        painter.translate((size.width() - side) / 2, (size.height() - side) / 2);
+        painter.scale(side / 20, side / 20);
+        painter.translate(1, 1);
+
+        if (backdrop.isValid()) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(backdrop);
+            painter.drawEllipse(QRectF(0, 0, 18, 18));
+        }
+
+        QPen pen(symbol);
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::MiterJoin);
+        pen.setWidthF(1.01 * qMax(1.0, 20 / side));
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        switch (kind) {
+        case Close:
+            painter.drawLine(QPointF(5, 5), QPointF(13, 13));
+            painter.drawLine(QPointF(13, 5), QPointF(5, 13));
+            break;
+        case Maximize:
+            if (maximized) {
+                pen.setJoinStyle(Qt::RoundJoin);
+                painter.setPen(pen);
+                painter.drawPolygon(QPolygonF(
+                        { QPointF(4, 9), QPointF(9, 4), QPointF(14, 9), QPointF(9, 14) }));
+            } else {
+                painter.drawPolyline(QPolygonF({ QPointF(4, 11), QPointF(9, 6), QPointF(14, 11) }));
+            }
+            break;
+        case Minimize:
+            painter.drawPolyline(QPolygonF({ QPointF(4, 7), QPointF(9, 12), QPointF(14, 7) }));
+            break;
+        }
+    }
+
+private:
+    Kind kind;
+    QColor negative;
+    bool maximized = false;
+};
 } // namespace
 
 QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), view(view)
@@ -190,6 +282,9 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
 
     const auto layout = windowButtonLayout();
     setWindowButtonLayout(layout.first, layout.second);
+    if (QVKdeLook::isPlasma())
+        setKdeLook(QVKdeLook::titleBarColors(QVKdeLook::configFile("kdeglobals"),
+                                             QApplication::palette(this)));
 
     zoomOut = zoomOutButton;
     zoomIn = zoomInButton;
@@ -208,11 +303,9 @@ QVZoomBar::~QVZoomBar()
 QPair<QString, QString> QVZoomBar::windowButtonLayout()
 {
     // Under Plasma, as KWin places its title bar buttons; elsewhere eog's (GNOME's default).
-    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
-    if (!desktop.split(':').contains("KDE", Qt::CaseInsensitive))
+    if (!QVKdeLook::isPlasma())
         return { QString(), QStringLiteral("IAX") };
-    const QString config = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "kwinrc");
-    return kwinButtonLayout(config);
+    return kwinButtonLayout(QVKdeLook::configFile("kwinrc"));
 }
 
 QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
@@ -245,8 +338,34 @@ QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
     return { keptLeft, keep(right) };
 }
 
+void QVZoomBar::setKdeLook(const QVKdeLook::TitleBarColors &colors)
+{
+    kdeLook = true;
+    titleBarColors = colors;
+    // The bar, its title and its symbols take the title bar's colours; an inactive window its
+    // inactive ones. The zoom field keeps its own (base) colours.
+    QPalette palette = QApplication::palette(this);
+    for (const auto role : { QPalette::Window, QPalette::Button }) {
+        palette.setColor(QPalette::Active, role, colors.activeBackground);
+        palette.setColor(QPalette::Inactive, role, colors.inactiveBackground);
+        palette.setColor(QPalette::Disabled, role, colors.activeBackground);
+    }
+    for (const auto role : { QPalette::WindowText, QPalette::ButtonText }) {
+        palette.setColor(QPalette::Active, role, colors.activeForeground);
+        palette.setColor(QPalette::Inactive, role, colors.inactiveForeground);
+        palette.setColor(QPalette::Disabled, role,
+                         QVKdeLook::mix(colors.activeForeground, colors.activeBackground, 0.5));
+    }
+    setPalette(palette);
+    setAutoFillBackground(true);
+    // Breeze's buttons in place of the themed icons.
+    setWindowButtonLayout(buttonsLeft, buttonsRight);
+}
+
 void QVZoomBar::setWindowButtonLayout(const QString &left, const QString &right)
 {
+    buttonsLeft = left;
+    buttonsRight = right;
     // The old buttons go with their actions.
     for (QAction *action : qAsConst(windowActions)) {
         removeAction(action);
@@ -257,17 +376,32 @@ void QVZoomBar::setWindowButtonLayout(const QString &left, const QString &right)
 
     const auto makeWindowButton = [this](QChar code) -> QToolButton * {
         QToolButton *button = nullptr;
+        if (kdeLook) {
+            static const QString codes = QStringLiteral("IAX");
+            const int index = codes.indexOf(code);
+            if (index >= 0) {
+                button = new BreezeButton(this, BreezeButton::Kind(index), titleBarColors.negative);
+                button->setObjectName(
+                        QStringList({ "minimizeButton", "maximizeButton", "closeButton" })
+                                .at(index));
+                button->setToolTip(
+                        QStringList({ tr("Minimize"), tr("Maximize"), tr("Close") }).at(index));
+            }
+        }
         if (code == 'I') {
-            button = makeButton(this, "minimizeButton", "window-minimize", "_", tr("Minimize"));
+            if (!button)
+                button = makeButton(this, "minimizeButton", "window-minimize", "_", tr("Minimize"));
             connect(button, &QToolButton::clicked, this, &QVZoomBar::minimizeRequested);
         } else if (code == 'A') {
-            button = makeButton(this, "maximizeButton", "window-maximize", QString::fromUtf8("□"),
-                                tr("Maximize"));
+            if (!button)
+                button = makeButton(this, "maximizeButton", "window-maximize",
+                                    QString::fromUtf8("□"), tr("Maximize"));
             connect(button, &QToolButton::clicked, this, &QVZoomBar::maximizeToggleRequested);
             maximizeButton = button;
         } else if (code == 'X') {
-            button = makeButton(this, "closeButton", "window-close", QString::fromUtf8("×"),
-                                tr("Close"));
+            if (!button)
+                button = makeButton(this, "closeButton", "window-close", QString::fromUtf8("×"),
+                                    tr("Close"));
             connect(button, &QToolButton::clicked, this, &QVZoomBar::closeRequested);
         }
         return button;
@@ -322,13 +456,17 @@ void QVZoomBar::setMaximizedLook(bool maximized)
     maximizedLook = maximized;
     if (!maximizeButton)
         return;
+    maximizeButton->setToolTip(maximized ? tr("Restore") : tr("Maximize"));
+    if (kdeLook) {
+        static_cast<BreezeButton *>(maximizeButton)->setMaximized(maximized);
+        return;
+    }
     const QString iconName = maximized ? "window-restore" : "window-maximize";
     const QIcon icon = QIcon::fromTheme(iconName + "-symbolic", QIcon::fromTheme(iconName));
     if (icon.isNull())
         maximizeButton->setText(maximized ? QString::fromUtf8("❐") : QString::fromUtf8("□"));
     else
         maximizeButton->setIcon(icon);
-    maximizeButton->setToolTip(maximized ? tr("Restore") : tr("Maximize"));
 }
 
 int QVZoomBar::controlsMinimumWidth() const

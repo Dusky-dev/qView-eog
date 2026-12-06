@@ -1,0 +1,64 @@
+#ifndef QVKDELOOK_H
+#define QVKDELOOK_H
+
+#include <QColor>
+#include <QHash>
+#include <QPalette>
+#include <QString>
+
+class QFont;
+
+// What a frameless window needs to look like Breeze, KDE's window decoration, under Plasma:
+// the title bar colours of the user's colour scheme (as KWin's DecorationPalette takes them)
+// and Breeze's sizes (breeze.h, KDecoration's DecorationSettings).
+namespace QVKdeLook {
+
+// Plasma is the desktop (XDG_CURRENT_DESKTOP names KDE).
+bool isPlasma();
+
+// The user's KDE config file of that name (kwinrc, kdeglobals): the one in the config
+// directory, or in a Flatpak, where that directory is the app's own, the host's ~/.config one.
+// Empty when there is none.
+QString configFile(const QString &name);
+
+// A KConfig file's entries by group: a nested group such as [Colors:Header][Inactive] is
+// "Colors:Header/Inactive". QSettings can't be used: it cuts that name at the first "]" and
+// mixes the two groups. Keys with a [$e]-style or locale suffix are left out.
+QHash<QString, QHash<QString, QString>> readKConfig(const QString &path);
+
+// KColorUtils::mix: c1 moved by bias (0 to 1) towards c2.
+QColor mix(const QColor &c1, const QColor &c2, qreal bias);
+
+struct TitleBarColors
+{
+    QColor activeBackground;
+    QColor activeForeground;
+    QColor inactiveBackground;
+    QColor inactiveForeground;
+    // The edge of the window (Breeze's outline mixes it with the text colour).
+    QColor activeFrame;
+    QColor inactiveFrame;
+    // The close button's red.
+    QColor negative;
+    // [KDE] frameContrast: how far the outline goes towards the text colour.
+    qreal frameContrast = 0.2;
+    // From the colour scheme, not from the fallback palette.
+    bool fromScheme = false;
+};
+
+// kdeglobals' title bar colours, in KWin's order: the [Colors:Header] set (its [Inactive]
+// subgroup for an inactive window), else the old [WM] group, else the [Colors:Window] set. What
+// the file doesn't give comes from the palette (a missing or empty file gives only that).
+TitleBarColors titleBarColors(const QString &kdeglobalsPath, const QPalette &fallback);
+
+// KDecoration's grid unit for the font: the height of "M", made even.
+int gridUnit(const QFont &font);
+// Breeze's button size: two grid units (the default "Normal" size).
+int buttonSize(const QFont &font);
+// Breeze's window corner radius: 2.5 small spacings, where a small spacing is a quarter of the
+// grid unit, at least 2 px (always 2 on Wayland, which scales the window as a whole).
+qreal cornerRadius(const QFont &font);
+
+} // namespace QVKdeLook
+
+#endif // QVKDELOOK_H

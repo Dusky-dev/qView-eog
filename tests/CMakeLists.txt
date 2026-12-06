@@ -10,6 +10,7 @@ set(TEST_SOURCES
     ../src/openwith.cpp
     ../src/qvgraphicsview.cpp
     ../src/qvzoombar.cpp
+    ../src/qvkdelook.cpp
     ../src/qvoverlaybuttons.cpp
     ../src/qvfullscreentoolbar.cpp
     ../src/qvsidepane.cpp

@@ -1,6 +1,8 @@
 #ifndef QVZOOMBAR_H
 #define QVZOOMBAR_H
 
+#include "qvkdelook.h"
+
 #include <QPair>
 #include <QToolBar>
 
@@ -39,6 +41,11 @@ public:
     static QPair<QString, QString> windowButtonLayout();
     // kwinrc's, with KWin's defaults, keeping only the buttons the bar has.
     static QPair<QString, QString> kwinButtonLayout(const QString &kwinrcPath);
+    // Breeze's look under Plasma: the colour scheme's title bar colours (an inactive window
+    // takes the inactive ones) and Breeze's window buttons. Set by the bar itself under Plasma.
+    void setKdeLook(const QVKdeLook::TitleBarColors &colors);
+    bool hasKdeLook() const { return kdeLook; }
+    const QVKdeLook::TitleBarColors &kdeColors() const { return titleBarColors; }
     // The narrowest the bar can be with every control in view (the title gets 60 px).
     int controlsMinimumWidth() const;
     QLabel *titleLabel() const { return title; }
@@ -65,6 +72,10 @@ private:
 
     void updateTitleText();
 
+    bool kdeLook = false;
+    QVKdeLook::TitleBarColors titleBarColors;
+    QString buttonsLeft;
+    QString buttonsRight;
     bool windowControls = false;
     bool maximizedLook = false;
     QString fullTitle;

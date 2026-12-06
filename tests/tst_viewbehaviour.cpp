@@ -31,6 +31,7 @@
 #include <QRadioButton>
 #include "qvwindowframe.h"
 #include "qvwindowplatform.h"
+#include "qvkdelook.h"
 #include "actionmanager.h"
 #include <QLabel>
 #include <QLayout>
@@ -99,6 +100,8 @@ private slots:
     void mainWindowZoomBarKeys();
     void zoomBarWindowControls();
     void zoomBarKwinButtonLayout();
+    void kdeTitleBarColors();
+    void zoomBarKdeLook();
     void windowFrameEdges();
     void windowFrameLayout();
     void windowFrameStates();
@@ -1722,6 +1725,15 @@ void ViewBehaviourTests::zoomBarKwinButtonLayout()
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         file.write("[org.kde.kdecoration2]\nButtonsOnLeft=XI\nButtonsOnRight=\n");
     }
+    // And the colour scheme's title bar colours from kdeglobals.
+    const auto removeKdeglobals = qScopeGuard([]() {
+        QFile::remove(QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("kdeglobals"));
+    });
+    {
+        QFile file(QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("kdeglobals"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[Colors:Header]\nBackgroundNormal=10,20,30\nForegroundNormal=200,210,220\n");
+    }
     const QPair<QString, QString> expected("XI", QString());
     QCOMPARE(QVZoomBar::windowButtonLayout(), expected);
     MainWindow window;
@@ -1734,6 +1746,10 @@ void ViewBehaviourTests::zoomBarKwinButtonLayout()
     auto *windowMinimize = windowBar->findChild<QToolButton *>("minimizeButton");
     QVERIFY(windowClose && windowMinimize);
     QVERIFY(!windowBar->findChild<QToolButton *>("maximizeButton"));
+    QVERIFY(windowBar->hasKdeLook());
+    QCOMPARE(windowBar->palette().color(QPalette::Active, QPalette::Window), QColor(10, 20, 30));
+    QCOMPARE(windowBar->palette().color(QPalette::Active, QPalette::WindowText),
+             QColor(200, 210, 220));
     QTRY_VERIFY(windowClose->isVisible());
     QVERIFY(windowClose->x() < windowMinimize->x());
     QVERIFY(windowMinimize->x() < windowBar->findChild<QToolButton *>("zoomOutButton")->x());
@@ -1925,6 +1941,218 @@ void ViewBehaviourTests::windowFrameSetting()
 
     settings.setValue("options/systemtitlebar", false);
     qvApp->getSettingsManager().loadSettings();
+}
+
+void ViewBehaviourTests::kdeTitleBarColors()
+{
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const auto kdeglobals = [&own](const QByteArray &text) {
+        const QString path = own.filePath("kdeglobals");
+        QFile file(path);
+        file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        file.write(text);
+        return path;
+    };
+
+    // KConfig's nested groups, which QSettings mixes up.
+    const auto groups = QVKdeLook::readKConfig(
+            kdeglobals("[Colors:Header]\nBackgroundNormal=222,226,231\n\n"
+                       "[Colors:Header][Inactive]\nBackgroundNormal=239,240,241\n"
+                       "# a comment\nName[de]=x\nIcon[$e]=y\n[KDE]\nframeContrast=0.3\n"));
+    QCOMPARE(groups.value("Colors:Header").value("BackgroundNormal"), QString("222,226,231"));
+    QCOMPARE(groups.value("Colors:Header/Inactive").value("BackgroundNormal"),
+             QString("239,240,241"));
+    QVERIFY(!groups.value("Colors:Header/Inactive").contains("Name[de]"));
+    QVERIFY(!groups.value("Colors:Header/Inactive").contains("Icon[$e]"));
+
+    QPalette fallback;
+    fallback.setColor(QPalette::Window, QColor(1, 2, 3));
+    fallback.setColor(QPalette::WindowText, QColor(4, 5, 6));
+    fallback.setColor(QPalette::Highlight, QColor(7, 8, 9));
+    fallback.setColor(QPalette::HighlightedText, QColor(100, 110, 120));
+
+    // The header set, its inactive subgroup, and the inactive negative text for the close button.
+    auto colors = QVKdeLook::titleBarColors(
+            kdeglobals("[Colors:Header]\nBackgroundNormal=222,226,231\nForegroundNormal=35,38,41\n"
+                       "ForegroundNegative=218,68,83\n\n[Colors:Header][Inactive]\n"
+                       "BackgroundNormal=239,240,241\nForegroundNormal=112,125,138\n"
+                       "ForegroundNegative=200,0,0\n\n[KDE]\nframeContrast=0.3\n"
+                       "[WM]\nactiveBackground=1,1,1\n"),
+            fallback);
+    QVERIFY(colors.fromScheme);
+    QCOMPARE(colors.activeBackground, QColor(222, 226, 231));
+    QCOMPARE(colors.activeForeground, QColor(35, 38, 41));
+    QCOMPARE(colors.inactiveBackground, QColor(239, 240, 241));
+    QCOMPARE(colors.inactiveForeground, QColor(112, 125, 138));
+    QCOMPARE(colors.activeFrame, QColor(222, 226, 231));
+    QCOMPARE(colors.inactiveFrame, QColor(239, 240, 241));
+    QCOMPARE(colors.negative, QColor(200, 0, 0));
+    QCOMPARE(colors.frameContrast, 0.3);
+
+    // No inactive subgroup: the active colours.
+    colors = QVKdeLook::titleBarColors(
+            kdeglobals(
+                    "[Colors:Header]\nBackgroundNormal=42,46,50\nForegroundNormal=252,252,252\n"),
+            fallback);
+    QCOMPARE(colors.inactiveBackground, QColor(42, 46, 50));
+    QCOMPARE(colors.inactiveForeground, QColor(252, 252, 252));
+    QCOMPARE(colors.negative, QColor(218, 68, 83));
+    QCOMPARE(colors.frameContrast, 0.2);
+
+    // An old scheme: [WM], with KWin's defaults (the highlight colours, a darker foreground).
+    colors = QVKdeLook::titleBarColors(
+            kdeglobals("[WM]\nactiveBackground=71,80,87\ninactiveBackground=239,240,241\n"
+                       "frame=61,174,233\n[Colors:Window]\nForegroundNegative=237,21,2\n"),
+            fallback);
+    QVERIFY(colors.fromScheme);
+    QCOMPARE(colors.activeBackground, QColor(71, 80, 87));
+    QCOMPARE(colors.activeForeground, QColor(100, 110, 120));
+    QCOMPARE(colors.inactiveBackground, QColor(239, 240, 241));
+    QCOMPARE(colors.inactiveForeground, QColor(100, 110, 120).darker());
+    QCOMPARE(colors.activeFrame, QColor(61, 174, 233));
+    QCOMPARE(colors.inactiveFrame, QColor(61, 174, 233));
+    QCOMPARE(colors.negative, QColor(237, 21, 2));
+
+    // Neither: the window set; nothing at all, or a file that can't be read: the palette.
+    colors = QVKdeLook::titleBarColors(
+            kdeglobals(
+                    "[Colors:Window]\nBackgroundNormal=239,240,241\nForegroundNormal=35,38,41\n"),
+            fallback);
+    QCOMPARE(colors.activeBackground, QColor(239, 240, 241));
+    QCOMPARE(colors.activeForeground, QColor(35, 38, 41));
+    for (const QString &path : { kdeglobals("[General]\nColorScheme=BreezeLight\n"), QString(),
+                                 own.filePath("missing") }) {
+        colors = QVKdeLook::titleBarColors(path, fallback);
+        QVERIFY(!colors.fromScheme);
+        QCOMPARE(colors.activeBackground, QColor(1, 2, 3));
+        QCOMPARE(colors.activeForeground, QColor(4, 5, 6));
+        QVERIFY(colors.negative.isValid());
+    }
+    // A half-written colour is no colour.
+    colors = QVKdeLook::titleBarColors(
+            kdeglobals("[Colors:Header]\nBackgroundNormal=42,46\nForegroundNormal=252,252,252\n"),
+            fallback);
+    QVERIFY(!colors.fromScheme);
+    QCOMPARE(colors.activeBackground, QColor(1, 2, 3));
+
+    // KColorUtils::mix, and Breeze's sizes.
+    QCOMPARE(QVKdeLook::mix(Qt::black, Qt::white, 0), QColor(Qt::black));
+    QCOMPARE(QVKdeLook::mix(Qt::black, Qt::white, 1), QColor(Qt::white));
+    QCOMPARE(QVKdeLook::mix(QColor(0, 0, 0), QColor(200, 100, 50), 0.5), QColor(100, 50, 25));
+    QFont font;
+    QVERIFY(QVKdeLook::gridUnit(font) % 2 == 0);
+    QCOMPARE(QVKdeLook::buttonSize(font), 2 * QVKdeLook::gridUnit(font));
+    QCOMPARE(QVKdeLook::cornerRadius(font), 2.5 * qMax(2, QVKdeLook::gridUnit(font) / 4));
+}
+
+void ViewBehaviourTests::zoomBarKdeLook()
+{
+    QVZoomBar bar(view, nullptr);
+    QVERIFY(!bar.hasKdeLook());
+    bar.setWindowControls(true);
+    bar.setWindowButtonLayout(QString(), "IAX");
+    const QColor fieldBase = bar.zoomField()->palette().color(QPalette::Base);
+    QVKdeLook::TitleBarColors colors;
+    colors.activeBackground = QColor(40, 40, 40);
+    colors.activeForeground = QColor(250, 250, 250);
+    colors.inactiveBackground = QColor(60, 60, 60);
+    colors.inactiveForeground = QColor(150, 150, 150);
+    colors.negative = QColor(220, 0, 0);
+    bar.setKdeLook(colors);
+    QVERIFY(bar.hasKdeLook());
+    QVERIFY(bar.autoFillBackground());
+    QCOMPARE(bar.palette().color(QPalette::Active, QPalette::Window), colors.activeBackground);
+    QCOMPARE(bar.palette().color(QPalette::Inactive, QPalette::Window), colors.inactiveBackground);
+    QCOMPARE(bar.palette().color(QPalette::Active, QPalette::ButtonText), colors.activeForeground);
+    QCOMPARE(bar.palette().color(QPalette::Inactive, QPalette::WindowText),
+             colors.inactiveForeground);
+    QCOMPARE(bar.titleLabel()->palette().color(QPalette::Active, QPalette::WindowText),
+             colors.activeForeground);
+    // The field keeps its own colours for its text.
+    QCOMPARE(bar.zoomField()->palette().color(QPalette::Base), fieldBase);
+
+    // Still the same buttons by name, made again, square and Breeze-sized.
+    QStringList names;
+    for (const char *name : { "minimizeButton", "maximizeButton", "closeButton" }) {
+        auto *button = bar.findChild<QToolButton *>(name);
+        QVERIFY2(button, name);
+        QCOMPARE(bar.findChildren<QToolButton *>(name).size(), 1);
+        QCOMPARE(button->sizeHint(),
+                 QSize(QVKdeLook::buttonSize(button->font()),
+                       QVKdeLook::buttonSize(button->font())));
+        QVERIFY(button->icon().isNull());
+    }
+    QSignalSpy closeSpy(&bar, &QVZoomBar::closeRequested);
+    QSignalSpy maximizeSpy(&bar, &QVZoomBar::maximizeToggleRequested);
+    QTest::mouseClick(bar.findChild<QToolButton *>("closeButton"), Qt::LeftButton);
+    QTest::mouseClick(bar.findChild<QToolButton *>("maximizeButton"), Qt::LeftButton);
+    QCOMPARE(closeSpy.count(), 1);
+    QCOMPARE(maximizeSpy.count(), 1);
+
+    // Drawn as Breeze: at rest only the symbol, in the title bar's text colour. at() reads the
+    // pixel at Breeze's (x, y), in its 18-unit drawing area centred in the square button.
+    bar.resize(bar.controlsMinimumWidth() + 100, bar.sizeHint().height());
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+    const auto draw = [](QToolButton *button) {
+        QImage image(button->size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        button->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        return image.convertToFormat(QImage::Format_ARGB32);
+    };
+    const auto at = [](const QImage &image, qreal x, qreal y) {
+        const qreal side = qMin(image.width(), image.height());
+        const qreal unit = side / 20;
+        const QPointF origin((image.width() - side) / 2, (image.height() - side) / 2);
+        return image.pixel((origin + QPointF((x + 1) * unit, (y + 1) * unit)).toPoint());
+    };
+    // The most ink within a pixel of there: a line's pixels at this size are half covered.
+    const auto ink = [&at](const QImage &image, qreal x, qreal y) {
+        int most = 0;
+        for (const qreal dx : { -1.0, 0.0, 1.0 })
+            for (const qreal dy : { -1.0, 0.0, 1.0 })
+                most = qMax(most, qAlpha(at(image, x + dx, y + dy)));
+        return most;
+    };
+    auto *close = bar.findChild<QToolButton *>("closeButton");
+    QImage image = draw(close);
+    QVERIFY(qMin(image.width(), image.height()) >= 16);
+    QCOMPARE(QColor(at(image, 9, 9)).rgb(), colors.activeForeground.rgb());
+    QCOMPARE(qAlpha(at(image, 9, 1)), 0);
+    QCOMPARE(qAlpha(at(image, 1, 1)), 0);
+    // Minimise: a chevron down, so (9, 12) is drawn and (9, 6) isn't; maximise the other way up.
+    image = draw(bar.findChild<QToolButton *>("minimizeButton"));
+    QVERIFY(ink(image, 9, 12) > 100);
+    QCOMPARE(qAlpha(at(image, 9, 6)), 0);
+    image = draw(bar.findChild<QToolButton *>("maximizeButton"));
+    QVERIFY(ink(image, 9, 6) > 100);
+    QCOMPARE(qAlpha(at(image, 9, 12)), 0);
+    // Maximised: a diamond, whose top corner (9, 4) and bottom corner (9, 14) are both drawn.
+    bar.setMaximizedLook(true);
+    QCOMPARE(bar.findChild<QToolButton *>("maximizeButton")->toolTip(), QString("Restore"));
+    image = draw(bar.findChild<QToolButton *>("maximizeButton"));
+    QVERIFY(ink(image, 9, 4) > 100);
+    QVERIFY(ink(image, 9, 14) > 100);
+    QCOMPARE(qAlpha(at(image, 9, 9)), 0);
+    bar.setMaximizedLook(false);
+    QCOMPARE(bar.findChild<QToolButton *>("maximizeButton")->toolTip(), QString("Maximize"));
+
+    // Pressed: the close button on a darker red disc, the cross in the bar's colour.
+    close->setDown(true);
+    image = draw(close);
+    QCOMPARE(QColor(at(image, 9, 1.5)).rgb(), colors.negative.darker().rgb());
+    // (The cross's middle is blended a little with the disc at this size.)
+    const QColor middle(at(image, 9, 9));
+    QVERIFY(qAbs(middle.red() - colors.activeBackground.red()) < 16);
+    QVERIFY(qAbs(middle.green() - colors.activeBackground.green()) < 16);
+    close->setDown(false);
+    auto *minimize = bar.findChild<QToolButton *>("minimizeButton");
+    minimize->setDown(true);
+    image = draw(minimize);
+    QCOMPARE(QColor(at(image, 9, 1.5)).rgb(),
+             QVKdeLook::mix(colors.activeBackground, colors.activeForeground, 0.3).rgb());
+    minimize->setDown(false);
 }
 
 void ViewBehaviourTests::windowShadowSource()
