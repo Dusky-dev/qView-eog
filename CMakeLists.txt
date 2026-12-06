@@ -312,8 +312,15 @@ if(Qt${QT_VERSION_MAJOR}LinguistTools_FOUND)
         # Add the generated .qm files as resources or install them
         target_sources(${PROJECT_NAME} PRIVATE ${QM_FILES})
     else()
-        # For Qt6, use qt_add_translations
-        qt_add_translations(${PROJECT_NAME} TS_FILES ${TRANSLATIONS})
+        # For Qt6, use qt_add_translations. From Qt 6.7 it defers itself to the end of the
+        # directory unless told which targets hold the sources, and the deferred call breaks
+        # when the build path has a space in it ("Folder/src/build" taken as a target).
+        if(Qt6_VERSION VERSION_GREATER_EQUAL 6.7)
+            qt_add_translations(${PROJECT_NAME} TS_FILES ${TRANSLATIONS}
+                SOURCE_TARGETS ${PROJECT_NAME})
+        else()
+            qt_add_translations(${PROJECT_NAME} TS_FILES ${TRANSLATIONS})
+        endif()
     endif()
 else()
     message(STATUS "LinguistTools not found, skipping translations.")
