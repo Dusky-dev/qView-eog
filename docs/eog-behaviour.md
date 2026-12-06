@@ -231,6 +231,11 @@ No row is slower beyond run-to-run noise.
 - Pinch and native zoom gestures (they go through the same clamped `zoom()`).
 - The slim bar on KDE Plasma (Breeze): whether it blends into the title bar, and its icons.
   macOS and Windows: not checked at all.
+- Checked by the user on KDE Plasma 6, Wayland, with the 1.0 Arch package (2026-12-06): first
+  open at eog's size, one title bar, the right-click window menu, the KWin shadow, dragging,
+  snapping, double-click, maximise and restore, resizing from the corners; deleting the image
+  on show moves to the next one, as in eog. The Flatpak was not tried. The rest of this entry
+  is what was open before that check.
 - One bar on the user's KDE: first open at eog's size under KWin 6 / Qt 6.12 (fixed here
   only under KWin 5.27 / Qt 6.4); resizing from the grips; the X11 window menu (openbox
   ignores the request; needs a KDE X11 session); the Wayland window menu (compiles on Qt 6.11
