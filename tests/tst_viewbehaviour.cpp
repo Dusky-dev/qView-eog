@@ -126,6 +126,7 @@ private slots:
     void fullscreenToolbarLikeEog();
     void sidePaneLikeEog();
     void sidePaneExifLikeEog();
+    void contextMenuLikeEog();
 
 private:
     bool load(const QString &path);
@@ -1338,8 +1339,20 @@ void ViewBehaviourTests::zoomBarControls()
                                 : action->data().toStringList().value(0));
     }
     QCOMPARE(keys,
-             QStringList({ "open", "openwith", "showfileinfo", "slideshow", "show", "options",
+             QStringList({ "open", "openwith", "properties", "slideshow", "show", "options",
                            "about" }));
+    // eog's "Image Properties" with Alt+Return, as the gear menu names it.
+    for (QAction *action : bar.gearMenu()->actions()) {
+        if (action->data().toStringList().value(0) != "properties")
+            continue;
+        QCOMPARE(action->text(), QString("Image Prope&rties"));
+        QVERIFY(action->shortcuts().contains(QKeySequence(Qt::ALT | Qt::Key_Return)));
+    }
+
+    // Its buttons have eog's 16 px header bar icons.
+    QCOMPARE(bar.iconSize(), QSize(16, 16));
+    for (const char *name : { "zoomOutButton", "zoomInButton", "fullscreenButton", "gearButton" })
+        QCOMPARE(bar.findChild<QToolButton *>(name)->iconSize(), QSize(16, 16));
 
     // Nothing in the bar takes focus except the field, on click.
     for (QToolButton *button : bar.findChildren<QToolButton *>()) {
@@ -1436,13 +1449,13 @@ void ViewBehaviourTests::mainWindowZoomBar()
         return nullptr;
     };
     window.disableActions();
-    QVERIFY(!entry("showfileinfo")->isEnabled());
+    QVERIFY(!entry("properties")->isEnabled());
     QVERIFY(!entry("openwith")->isEnabled());
     auto *windowView = window.findChild<QVGraphicsView *>();
     QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
     window.openFile(largePath);
     QVERIFY(!spy.isEmpty() || spy.wait(10000));
-    QTRY_VERIFY(entry("showfileinfo")->isEnabled());
+    QTRY_VERIFY(entry("properties")->isEnabled());
     QVERIFY(entry("openwith")->isEnabled());
 
     // The ⋮ menu's Open With is filled in for this window like its other Open With menus.
@@ -1463,10 +1476,14 @@ void ViewBehaviourTests::mainWindowZoomBar()
     QTRY_COMPARE(entries(gearOpenWith), entries(otherOpenWith));
     QCOMPARE(bar->zoomField()->text(), QVZoom::formatPercent(windowView->getZoomLevel()));
 
-    // Choosing an entry acts on this window.
-    entry("showfileinfo")->trigger();
-    QTRY_VERIFY(window.findChild<QVInfoDialog *>()->isVisible());
-    window.findChild<QVInfoDialog *>()->close();
+    // Choosing an entry acts on this window: Image Properties shows the side pane, and
+    // hides it again.
+    auto *pane = window.findChild<QVSidePane *>("sidePane");
+    QVERIFY(!pane->isVisible());
+    entry("properties")->trigger();
+    QTRY_VERIFY(pane->isVisible());
+    entry("properties")->trigger();
+    QTRY_VERIFY(!pane->isVisible());
 
     // The ▾ list acts on this window's image.
     for (QAction *action : bar->zoomMenu()->actions())
@@ -1499,11 +1516,14 @@ void ViewBehaviourTests::mainWindowZoomBar()
     auto *secondBar = second->findChild<QVZoomBar *>();
     QAction *info = nullptr;
     for (QAction *action : secondBar->gearMenu()->actions())
-        if (action->data().toStringList().value(0) == "showfileinfo")
+        if (action->data().toStringList().value(0) == "properties")
             info = action;
     QVERIFY(info && info->isEnabled());
+    auto *secondPane = second->findChild<QVSidePane *>("sidePane");
     info->trigger();
-    QTRY_VERIFY(second->findChild<QVInfoDialog *>()->isVisible());
+    QTRY_VERIFY(secondPane->isVisible());
+    info->trigger();
+    QTRY_VERIFY(!secondPane->isVisible());
     second->close();
 }
 
@@ -3350,6 +3370,30 @@ void ViewBehaviourTests::sidePaneExifLikeEog()
     QCOMPARE(value(10), QLocale().toString(QDate(2024, 6, 15), "ddd, dd MMMM yyyy"));
     QCOMPARE(value(11), QString("14:30:05"));
     QVERIFY(pane->findChild<QPushButton *>("sidePaneShowDetails")->isVisible());
+}
+
+void ViewBehaviourTests::contextMenuLikeEog()
+{
+    // eog's view-popup-menu: Open With | Copy | Move to Trash | Properties, Show Containing
+    // Folder. (Save, Save As, Print and Set as Wallpaper: qView has no such actions.)
+    MainWindow window;
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto closeWindow = qScopeGuard([&window]() { window.close(); });
+    auto *menu = window.findChild<QMenu *>("contextMenu");
+    QVERIFY(menu);
+    QStringList entries;
+    for (QAction *action : menu->actions()) {
+        if (action->isSeparator())
+            entries << "|";
+        else if (action->menu())
+            entries << action->menu()->menuAction()->data().toString();
+        else
+            entries << action->data().toStringList().value(0);
+    }
+    QCOMPARE(entries,
+             QStringList({ "openwith", "|", "copy", "|", "delete", "|", "properties",
+                           "opencontainingfolder" }));
+    QCOMPARE(menu->actions().constLast()->text(), QString("Show Containing &Folder"));
 }
 
 int main(int argc, char *argv[])

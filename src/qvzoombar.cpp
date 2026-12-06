@@ -34,6 +34,9 @@ QToolButton *makeButton(QWidget *parent, const QString &name, const QString &ico
     button->setFocusPolicy(Qt::NoFocus);
     button->setAutoRaise(true);
     button->setToolTip(toolTip);
+    // eog's header bar icons are GTK_ICON_SIZE_BUTTON, 16 px; a widget in a toolbar doesn't
+    // follow the toolbar's icon size, so each button is set.
+    button->setIconSize(QSize(16, 16));
     // eog's symbolic icon first, then the plain one.
     const QIcon icon = QIcon::fromTheme(iconName + "-symbolic", QIcon::fromTheme(iconName));
     if (icon.isNull())
@@ -167,6 +170,7 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     // The menu bar is off by default, so nothing could bring a hidden bar back.
     toggleViewAction()->setVisible(false);
     setContextMenuPolicy(Qt::PreventContextMenu);
+    setIconSize(QSize(16, 16));
 
     // eog's zoom entry: zoom out, the value with its level menu, zoom in.
     auto *zoomOutButton = makeButton(this, "zoomOutButton", "zoom-out", QString::fromUtf8("−"),
@@ -253,7 +257,9 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     actionManager.addCloneOfAction(menu, "open");
     menu->addMenu(actionManager.buildOpenWithMenu(menu));
     menu->addSeparator();
-    actionManager.addCloneOfAction(menu, "showfileinfo");
+    // eog's "Image Properties": the side pane, not qView's file info dialog (that one is the
+    // pane's Show Details).
+    actionManager.addCloneOfAction(menu, "properties")->setText(tr("Image Prope&rties"));
     menu->addSeparator();
     actionManager.addCloneOfAction(menu, "slideshow");
     menu->addSeparator();

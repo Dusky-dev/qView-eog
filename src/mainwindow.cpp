@@ -119,23 +119,24 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     auto &actionManager = qvApp->getActionManager();
 
     contextMenu = new QMenu(this);
+    contextMenu->setObjectName("contextMenu");
 
-    actionManager.addCloneOfAction(contextMenu, "open");
-    actionManager.addCloneOfAction(contextMenu, "openurl");
-    contextMenu->addMenu(actionManager.buildRecentsMenu(true, contextMenu));
+    // eog's view-popup-menu (popup-menus.ui), with the actions qView has: Open With, Copy,
+    // Move to Trash, Properties and Show Containing Folder. Save, Save As, Print and Set as
+    // Wallpaper have no qView action.
     contextMenu->addMenu(actionManager.buildOpenWithMenu(contextMenu));
-    actionManager.addCloneOfAction(contextMenu, "opencontainingfolder");
-    actionManager.addCloneOfAction(contextMenu, "showfileinfo");
     contextMenu->addSeparator();
-    actionManager.addCloneOfAction(contextMenu, "rename");
+    actionManager.addCloneOfAction(contextMenu, "copy");
+    contextMenu->addSeparator();
     actionManager.addCloneOfAction(contextMenu, "delete");
     contextMenu->addSeparator();
-    actionManager.addCloneOfAction(contextMenu, "nextfile");
-    actionManager.addCloneOfAction(contextMenu, "previousfile");
-    contextMenu->addSeparator();
-    contextMenu->addMenu(actionManager.buildViewMenu(true, contextMenu));
-    contextMenu->addMenu(actionManager.buildToolsMenu(true, contextMenu));
-    contextMenu->addMenu(actionManager.buildHelpMenu(true, contextMenu));
+    actionManager.addCloneOfAction(contextMenu, "properties");
+    QAction *folderEntry = actionManager.addCloneOfAction(contextMenu, "opencontainingfolder");
+#if defined Q_OS_UNIX && !defined Q_OS_MACOS
+    folderEntry->setText(tr("Show Containing &Folder"));
+#else
+    Q_UNUSED(folderEntry)
+#endif
 
     connect(contextMenu, &QMenu::triggered, this, [this](QAction *triggeredAction) {
         ActionManager::actionTriggered(triggeredAction, this);

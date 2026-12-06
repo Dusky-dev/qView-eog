@@ -60,6 +60,11 @@ void ShortcutManager::initializeShortcutsList()
                            "showfileinfo",
                            QStringList(QKeySequence(Qt::Key_I).toString()),
                            {} });
+    // eog's win.properties key; on Windows Alt+Return is the fullscreen key.
+    shortcutsList.append({ tr("Properties"), "properties", {}, {} });
+#ifndef Q_OS_WIN
+    shortcutsList.last().defaultShortcuts << QKeySequence(Qt::ALT | Qt::Key_Return).toString();
+#endif
     shortcutsList.append(
             { tr("Restore from Trash"), "undo", keyBindingsToStringList(QKeySequence::Undo), {} });
 #ifdef Q_OS_WIN
