@@ -100,6 +100,7 @@ private slots:
     void overlayButtonsFade();
     void overlayButtonsWithoutImage();
     void overlayButtonsOneImage();
+    void smoothingFollowsZoomDirection();
 
 private:
     bool load(const QString &path);
@@ -559,7 +560,7 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
         QCOMPARE(settings.value("shortcuts/zoomout").toStringList(), QStringList{ "Z" });
         QVERIFY(!settings.contains("shortcuts/mirror"));
         QVERIFY(!settings.contains("shortcuts/resetzoom"));
-        QCOMPARE(settings.value("eogmigration").toInt(), 2);
+        QCOMPARE(settings.value("eogmigration").toInt(), 3);
 
         // Runs once: a value set afterwards is left alone.
         settings.setValue("options/scalefactor", 25);
@@ -583,8 +584,29 @@ void ViewBehaviourTests::migratesOnlyUpstreamDefaults()
         QCOMPARE(settings.value("shortcuts/resetzoom").toStringList(), QStringList{ "R" });
         QVERIFY(!settings.contains("shortcuts/actualsize"));
         QCOMPARE(settings.value("options/scalefactor").toInt(), 25);
-        QCOMPARE(settings.value("eogmigration").toInt(), 2);
+        QCOMPARE(settings.value("eogmigration").toInt(), 3);
     }
+    // Step 3: the old default background is dropped (eog's black is the default now); a colour
+    // the user chose is kept. A file at step 2 gets only step 3.
+    {
+        QSettings settings;
+        settings.setValue("eogmigration", 2);
+        settings.setValue("options/bgcolor", "#212121");
+        settings.setValue("shortcuts/mirror", QStringList{ "F" }); // a choice made after step 2
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    {
+        QSettings settings;
+        QVERIFY(!settings.contains("options/bgcolor"));
+        QCOMPARE(settings.value("shortcuts/mirror").toStringList(), QStringList{ "F" });
+        QCOMPARE(settings.value("eogmigration").toInt(), 3);
+        settings.setValue("eogmigration", 2);
+        settings.setValue("options/bgcolor", "#336699");
+    }
+    SettingsManager::migrateFromUpstreamDefaults();
+    QCOMPARE(QSettings().value("options/bgcolor").toString(), QString("#336699"));
+    QSettings().remove("options/bgcolor");
+    QSettings().remove("shortcuts/mirror");
     QSettings().remove("options/scalefactor");
     QSettings().remove("shortcuts/zoomout");
     QSettings().remove("shortcuts/resetzoom");
@@ -2112,6 +2134,66 @@ void ViewBehaviourTests::overlayButtonsOneImage()
     QVERIFY(image.save(oneDir.filePath("second.png")));
     QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 5000);
     QVERIFY(previous->isEnabled());
+}
+
+// Whether the image's part of the viewport has any grey: a black and white checker drawn
+// without smoothing has none.
+static bool hasGrey(QVGraphicsView *view, const QRectF &imageRect)
+{
+    const QImage shot = view->viewport()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    const qreal dpr = shot.devicePixelRatio();
+    const QRect area = imageRect.toAlignedRect()
+                               .adjusted(2, 2, -2, -2)
+                               .intersected(QRect(0, 0, int(shot.width() / dpr) - 2,
+                                                  int(shot.height() / dpr) - 2));
+    for (int y = area.top(); y < area.bottom(); y += 3) {
+        for (int x = area.left(); x < area.right(); x += 3) {
+            const int grey = qGray(shot.pixel(int(x * dpr), int(y * dpr)));
+            if (grey > 20 && grey < 235)
+                return true;
+        }
+    }
+    return false;
+}
+
+void ViewBehaviourTests::smoothingFollowsZoomDirection()
+{
+    // eog's "Smooth images when zoomed in" and "... zoomed out" (interpolate and extrapolate).
+    QTemporaryDir own;
+    QImage checker(300, 300, QImage::Format_RGB32);
+    for (int y = 0; y < checker.height(); ++y)
+        for (int x = 0; x < checker.width(); ++x)
+            checker.setPixel(x, y, (x + y) % 2 ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+    const QString path = own.filePath("checker.png");
+    QVERIFY(checker.save(path));
+    QVERIFY(load(path));
+
+    const auto set = [](bool in, bool out) {
+        QSettings().setValue("options/smoothzoomin", in);
+        QSettings().setValue("options/smoothzoomout", out);
+        qvApp->getSettingsManager().loadSettings();
+    };
+    const auto greyAt = [this](qreal level) {
+        view->setZoomLevel(level);
+        QTest::qWait(150); // the expensive rescale runs 50 ms after a zoom
+        return hasGrey(view, imageRectInViewport());
+    };
+
+    set(false, true);
+    QVERIFY(!greyAt(3.0));
+    QVERIFY(greyAt(0.5));
+
+    set(true, false);
+    QVERIFY(greyAt(3.0));
+    QVERIFY(!greyAt(0.5));
+
+    // At exactly 100% nothing is smoothed.
+    set(true, true);
+    QVERIFY(!greyAt(1.0));
+
+    QSettings().remove("options/smoothzoomin");
+    QSettings().remove("options/smoothzoomout");
+    qvApp->getSettingsManager().loadSettings();
 }
 
 int main(int argc, char *argv[])

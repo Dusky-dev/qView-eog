@@ -297,8 +297,10 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
     QPainter painter(this);
 
-    const QColor &backgroundColor =
-            customBackgroundColor.isValid() ? customBackgroundColor : painter.background().color();
+    // eog_window_run_fullscreen: black in fullscreen, whatever the background setting.
+    const QColor backgroundColor = isFullScreen() ? QColor(Qt::black)
+            : customBackgroundColor.isValid()     ? customBackgroundColor
+                                                  : painter.background().color();
 
     // Find the top of the viewport to account for the menu bar if it's inside the window
     // and/or the label that displays titlebar text in full screen mode.

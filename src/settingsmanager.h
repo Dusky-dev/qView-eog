@@ -55,7 +55,15 @@ public:
         AllowMimeContentDetection,
         SaveRecents,
         UpdateNotifications,
-        SkipHidden
+        SkipHidden,
+        // eog's Preferences (org.gnome.eog.view and .fullscreen)
+        SmoothZoomOut,
+        SmoothZoomIn,
+        AutoRotate,
+        TransparencyMode,
+        TransparencyColor,
+        FullscreenUpscale,
+        SlideshowLoop
     };
     Q_ENUM(Setting)
 
@@ -79,6 +87,7 @@ public:
     // already done.
     static void migrateFromUpstreamDefaults();
     static void migrateStep1(QSettings &settings);
+    static void migrateStep2(QSettings &settings);
 
     // String-based access (legacy)
     const QVariant getSetting(const QString &key, bool defaults = false) const;

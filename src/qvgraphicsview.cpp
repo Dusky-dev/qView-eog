@@ -654,7 +654,8 @@ void QVGraphicsView::scaleExpensively()
     // If we are above maximum scaling size
     const qreal relativeToFit = getZoomRelativeToFit();
     if ((relativeToFit >= MAX_EXPENSIVE_SCALING_SIZE)
-        || (!qvGetSettingBool(ScalingTwoEnabled) && relativeToFit > 1.00001)) {
+        || (!qvGetSettingBool(ScalingTwoEnabled) && relativeToFit > 1.00001)
+        || !isSmoothingWanted()) {
         // Return to original size
         makeUnscaled();
         return;
@@ -723,13 +724,25 @@ void QVGraphicsView::makeUnscaled()
     zoomBasisScaleFactor = 1.0;
 }
 
+bool QVGraphicsView::isSmoothingWanted() const
+{
+    // eog_scroll_view's interp_type_in and interp_type_out: "Smooth images when zoomed in" and
+    // "... zoomed out". At exactly 100% there is nothing to smooth.
+    const qreal level = getZoomLevel();
+    if (level > 1.0 + 1e-6)
+        return qvGetSettingBool(SmoothZoomIn);
+    if (level < 1.0 - 1e-6)
+        return qvGetSettingBool(SmoothZoomOut);
+    return false;
+}
+
 void QVGraphicsView::updateFilteringMode()
 {
     const bool exceededSmoothScaleLimit = getZoomRelativeToFit() >= MAX_FILTERING_SIZE;
-    loadedPixmapItem->setTransformationMode(!exceededSmoothScaleLimit
-                                                            && qvGetSettingBool(FilteringEnabled)
-                                                    ? Qt::SmoothTransformation
-                                                    : Qt::FastTransformation);
+    loadedPixmapItem->setTransformationMode(
+            !exceededSmoothScaleLimit && qvGetSettingBool(FilteringEnabled) && isSmoothingWanted()
+                    ? Qt::SmoothTransformation
+                    : Qt::FastTransformation);
 }
 
 void QVGraphicsView::animatedFrameChanged(QRect rect)

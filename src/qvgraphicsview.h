@@ -144,6 +144,7 @@ private slots:
 
 private:
     void updateFilteringMode();
+    bool isSmoothingWanted() const;
 
     // Zoom level relative to the fitted size; the scaling thresholds are expressed in it.
     qreal getZoomRelativeToFit() const;
