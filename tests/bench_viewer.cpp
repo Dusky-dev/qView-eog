@@ -68,11 +68,13 @@ private slots:
     void benchZoomStepsWithBar();
     void benchLargeImage();
     void benchPanInWindow();
+    void benchPanTransparentInWindow();
     void cleanupTestCase();
 
 private:
     bool loadAndWait(const QString &path, double *elapsedMs);
     void report(const QString &name, double value, const QString &unit);
+    void panInWindow(const QString &path, const char *name);
 
     QTemporaryDir dir;
     QVGraphicsView *view = nullptr;
@@ -253,6 +255,21 @@ void ViewerBench::benchLargeImage()
 // reveal), each move painted before the next.
 void ViewerBench::benchPanInWindow()
 {
+    panInWindow(folderFiles.first(), "pan_move_in_window_median");
+}
+
+void ViewerBench::benchPanTransparentInWindow()
+{
+    // The check pattern is drawn behind images with an alpha channel.
+    const QString path = dir.filePath("transparent.png");
+    QImage image(4000, 3000, QImage::Format_ARGB32);
+    image.fill(QColor(200, 40, 40, 120));
+    QVERIFY(image.save(path));
+    panInWindow(path, "pan_move_transparent_in_window_median");
+}
+
+void ViewerBench::panInWindow(const QString &path, const char *name)
+{
     MainWindow window;
     window.setAttribute(Qt::WA_DeleteOnClose, false);
     window.resize(1280, 800);
@@ -260,7 +277,7 @@ void ViewerBench::benchPanInWindow()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *windowView = window.findChild<QVGraphicsView *>();
     QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
-    window.openFile(folderFiles.first());
+    window.openFile(path);
     QVERIFY(!spy.isEmpty() || spy.wait(30000));
     windowView->setZoomLevel(1.0);
     QTest::qWait(200);
@@ -284,7 +301,7 @@ void ViewerBench::benchPanInWindow()
         moveTimes << timer.nsecsElapsed() / 1e6;
     }
     send(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton);
-    report("pan_move_in_window_median", median(moveTimes), "ms");
+    report(name, median(moveTimes), "ms");
     window.close();
 }
 

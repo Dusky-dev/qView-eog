@@ -144,6 +144,7 @@ QVImageCore::ReadData QVImageCore::readFile(const QString &fileName,
         readImage = imageReader.read();
     }
 
+    const bool hasAlpha = readImage.hasAlphaChannel();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
     readImage.convertTo(QImage::Format::Format_ARGB32_Premultiplied);
 #else
@@ -175,6 +176,7 @@ QVImageCore::ReadData QVImageCore::readFile(const QString &fileName,
     ReadData readData = { readImage,        fileInfo.absoluteFilePath(),
                           fileInfo.size(),  imageReader.size(),
                           targetColorSpace, {} };
+    readData.hasAlpha = hasAlpha;
 
     if (readImage.isNull()) {
         readData.errorData = { true, imageReader.error(), imageReader.errorString() };
@@ -212,6 +214,7 @@ void QVImageCore::loadPixmap(const ReadData &readData)
     currentFileDetails.isPixmapLoaded = true;
     currentFileDetails.baseImageSize = readData.imageSize;
     currentFileDetails.loadedPixmapSize = loadedPixmap.size();
+    currentFileDetails.hasAlpha = readData.hasAlpha;
     if (currentFileDetails.baseImageSize == QSize(-1, -1)) {
         qInfo() << "QImageReader::size gave an invalid size for "
                         + currentFileDetails.fileInfo.fileName()

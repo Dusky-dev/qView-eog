@@ -55,6 +55,8 @@ public:
         QSize loadedPixmapSize;
         QElapsedTimer timeSinceLoaded;
         ErrorData errorData;
+        // The file has an alpha channel (eog draws its transparency pattern only then).
+        bool hasAlpha = false;
 
         void updateLoadedIndexInFolder();
     };
@@ -81,6 +83,7 @@ public:
         QSize imageSize;
         QColorSpace targetColorSpace;
         ErrorData errorData;
+        bool hasAlpha = false;
     };
 
     explicit QVImageCore(QObject *parent = nullptr);

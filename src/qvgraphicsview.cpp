@@ -724,6 +724,41 @@ void QVGraphicsView::makeUnscaled()
     zoomBasisScaleFactor = 1.0;
 }
 
+void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
+{
+    Q_UNUSED(rect)
+    // eog_scroll_view's transparency: behind an image with an alpha channel, a check pattern
+    // (the default), a colour, or nothing ("As background": the window's background shows).
+    const auto &details = getCurrentFileDetails();
+    const int mode = qvGetSettingInt(TransparencyMode);
+    if (!details.isPixmapLoaded || !details.hasAlpha || mode == 2)
+        return;
+
+    const QRectF imageRect = viewportTransform().mapRect(loadedPixmapItem->sceneBoundingRect());
+    painter->save();
+    painter->resetTransform();
+    if (mode == 0) {
+        // CHECK_MEDIUM: 8 px squares in screen pixels, CHECK_GRAY and CHECK_LIGHT, starting at
+        // the image's top left corner.
+        constexpr int check = 8;
+        const qreal dpr = devicePixelRatioF();
+        if (checkTile.isNull() || checkTile.devicePixelRatio() != dpr) {
+            checkTile = QPixmap(QSize(2 * check, 2 * check) * dpr);
+            checkTile.setDevicePixelRatio(dpr);
+            checkTile.fill(QColor(0x80, 0x80, 0x80));
+            QPainter tilePainter(&checkTile);
+            tilePainter.fillRect(check, 0, check, check, QColor(0xcc, 0xcc, 0xcc));
+            tilePainter.fillRect(0, check, check, check, QColor(0xcc, 0xcc, 0xcc));
+        }
+        // Only the part on screen; the tiles stay counted from the image's corner.
+        const QRectF visible = imageRect.intersected(QRectF(viewport()->rect()));
+        painter->drawTiledPixmap(visible, checkTile, visible.topLeft() - imageRect.topLeft());
+    } else {
+        painter->fillRect(imageRect, QColor(qvGetSettingString(TransparencyColor)));
+    }
+    painter->restore();
+}
+
 bool QVGraphicsView::isSmoothingWanted() const
 {
     // eog_scroll_view's interp_type_in and interp_type_out: "Smooth images when zoomed in" and
@@ -1008,6 +1043,8 @@ void QVGraphicsView::settingsUpdated()
 {
     if (getCurrentFileDetails().isPixmapLoaded)
         resetScale();
+    // The transparency setting is read when painting.
+    viewport()->update();
 }
 
 void QVGraphicsView::closeImage()

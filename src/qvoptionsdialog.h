@@ -9,6 +9,7 @@
 #include <QRadioButton>
 #include <QComboBox>
 #include <QSpinBox>
+#include <QPushButton>
 
 namespace Ui {
 class QVOptionsDialog;
@@ -47,6 +48,8 @@ protected:
     void bgColorButtonClicked();
     void updateBgColorButton();
     void populateCategories(int selectedRow);
+    void buildEogPages();
+    void updateTransparencyColorButton();
     void populateLanguages();
 
 private slots:
@@ -72,6 +75,15 @@ private:
     QList<QStringList> transientShortcuts;
 
     bool languageRestartMessageShown;
+
+    // eog's Preferences pages (Image View, Slideshow), built in code.
+    QCheckBox *smoothZoomOutCheckbox;
+    QCheckBox *smoothZoomInCheckbox;
+    QCheckBox *autoRotateCheckbox;
+    QList<QRadioButton *> transparencyRadioButtons;
+    QPushButton *transparencyColorButton;
+    QCheckBox *fullscreenUpscaleCheckbox;
+    QCheckBox *slideshowLoopCheckbox;
 };
 
 #endif // QVOPTIONSDIALOG_H

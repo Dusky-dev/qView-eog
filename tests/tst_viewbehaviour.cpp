@@ -19,6 +19,12 @@
 #include "qvzoombar.h"
 #include "qvinfodialog.h"
 #include "qvwelcomedialog.h"
+#include "qvoptionsdialog.h"
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QListWidget>
+#include <QPushButton>
+#include <QRadioButton>
 #include "qvwindowframe.h"
 #include "qvwindowplatform.h"
 #include "actionmanager.h"
@@ -104,6 +110,8 @@ private slots:
     void smoothingFollowsZoomDirection();
     void automaticOrientation();
     void slideshowLoopSequence();
+    void transparentPartsLikeEog();
+    void preferencesLikeEog();
 
 private:
     bool load(const QString &path);
@@ -2305,6 +2313,127 @@ void ViewBehaviourTests::slideshowLoopSequence()
     QTRY_COMPARE(shown(), QString("a.png"));
     QVERIFY(running());
     window.toggleSlideshow();
+}
+
+void ViewBehaviourTests::transparentPartsLikeEog()
+{
+    // eog's "Transparent Parts": a check pattern by default (8 px squares of #808080 and
+    // #cccccc from the image's corner, in screen pixels), a custom colour, or the background.
+    QTemporaryDir own;
+    QImage clear(400, 300, QImage::Format_ARGB32);
+    clear.fill(Qt::transparent);
+    const QString path = own.filePath("clear.png");
+    QVERIFY(clear.save(path));
+    QVERIFY(load(path));
+    QVERIFY(view->getCurrentFileDetails().hasAlpha);
+
+    const auto pixelAt = [this](QPointF offset) {
+        const QImage shot =
+                view->viewport()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const QPointF point = imageRectInViewport().topLeft() + offset;
+        return QColor(shot.pixel((point * shot.devicePixelRatio()).toPoint()));
+    };
+    QCOMPARE(pixelAt({ 3.5, 3.5 }), QColor(0x80, 0x80, 0x80));
+    QCOMPARE(pixelAt({ 11.5, 3.5 }), QColor(0xcc, 0xcc, 0xcc));
+    QCOMPARE(pixelAt({ 11.5, 11.5 }), QColor(0x80, 0x80, 0x80));
+    // Screen pixels: the same squares at 300%.
+    // Screen pixels: the same 8 px squares at 300%, counted from the image's corner (now off
+    // the top left of the view).
+    view->setZoomLevel(3.0);
+    QTest::qWait(100);
+    const QPointF corner = imageRectInViewport().topLeft();
+    QVERIFY(corner.x() < 0 && corner.y() < 0);
+    const int column = int(std::ceil(-corner.x() / 8)) + 2;
+    const int row = int(std::ceil(-corner.y() / 8)) + 2;
+    const auto square = [](int i, int j) {
+        return (i + j) % 2 ? QColor(0xcc, 0xcc, 0xcc) : QColor(0x80, 0x80, 0x80);
+    };
+    QCOMPARE(pixelAt({ column * 8 + 3.5, row * 8 + 3.5 }), square(column, row));
+    QCOMPARE(pixelAt({ (column + 1) * 8 + 3.5, row * 8 + 3.5 }), square(column + 1, row));
+
+    QSettings().setValue("options/transparencymode", 1);
+    QSettings().setValue("options/transparencycolor", "#ff0000");
+    qvApp->getSettingsManager().loadSettings();
+    QCOMPARE(pixelAt({ 11.5, 3.5 }), QColor(Qt::red));
+
+    QSettings().setValue("options/transparencymode", 2);
+    qvApp->getSettingsManager().loadSettings();
+    QVERIFY(pixelAt({ 3.5, 3.5 }) != QColor(0x80, 0x80, 0x80));
+    QVERIFY(pixelAt({ 11.5, 3.5 }) != QColor(0xcc, 0xcc, 0xcc));
+    QVERIFY(pixelAt({ 11.5, 3.5 }) != QColor(Qt::red));
+
+    QSettings().remove("options/transparencymode");
+    QSettings().remove("options/transparencycolor");
+    qvApp->getSettingsManager().loadSettings();
+
+    // An opaque image has no pattern behind it.
+    QVERIFY(load(smallPath));
+    QVERIFY(!view->getCurrentFileDetails().hasAlpha);
+}
+
+void ViewBehaviourTests::preferencesLikeEog()
+{
+    // eog's Preferences: the Image View and Slideshow pages first, with eog's controls and
+    // defaults; qtEog's own pages follow.
+    QSettings().remove("optionspage");
+    auto *dialog = new QVOptionsDialog();
+    dialog->setAttribute(Qt::WA_DeleteOnClose, false);
+    const auto cleanupDialog = qScopeGuard([dialog]() { delete dialog; });
+    dialog->show();
+    QVERIFY(QTest::qWaitForWindowExposed(dialog));
+
+    auto *categories = dialog->findChild<QListWidget *>("categoryList");
+    QVERIFY(categories);
+    QCOMPARE(categories->item(0)->text(), QString("Image View"));
+    QCOMPARE(categories->item(1)->text(), QString("Slideshow"));
+    QCOMPARE(categories->currentRow(), 0);
+    if (!qEnvironmentVariableIsEmpty("QTEOG_SHOT_DIR"))
+        dialog->grab().save(qEnvironmentVariable("QTEOG_SHOT_DIR") + "/preferences.png");
+
+    const auto checkbox = [dialog](const QString &text) -> QCheckBox * {
+        for (auto *box : dialog->findChildren<QCheckBox *>())
+            if (box->text() == text)
+                return box;
+        return nullptr;
+    };
+    const auto radio = [dialog](const QString &text) -> QRadioButton * {
+        for (auto *button : dialog->findChildren<QRadioButton *>())
+            if (button->text() == text)
+                return button;
+        return nullptr;
+    };
+    QWidget *imageView = dialog->findChild<QWidget *>("eogImageView");
+    QVERIFY(imageView);
+    for (const char *text :
+         { "Smooth images when zoomed &out", "Smooth images when zoomed &in",
+           "&Automatic orientation", "E&xpand images to fit screen", "As custom color:" }) {
+        QCheckBox *box = checkbox(text);
+        QVERIFY2(box, text);
+        QVERIFY2(imageView->isAncestorOf(box), text);
+        QVERIFY2(box->isChecked(), text); // eog's defaults
+    }
+    QVERIFY(radio("As check &pattern")->isChecked());
+    QVERIFY(!radio("As custom c&olor:")->isChecked());
+    QVERIFY(dialog->findChild<QWidget *>("eogSlideshow")->isAncestorOf(checkbox("&Loop sequence")));
+    QVERIFY(checkbox("&Loop sequence")->isChecked());
+    QCOMPARE(dialog->findChild<QPushButton *>("bgColorButton")->text(), QString("#000000"));
+
+    // Saved with OK.
+    checkbox("Smooth images when zoomed &in")->click();
+    radio("As &background")->click();
+    checkbox("&Loop sequence")->click();
+    auto *buttons = dialog->findChild<QDialogButtonBox *>("buttonBox");
+    buttons->button(QDialogButtonBox::Ok)->click();
+    QCOMPARE(QSettings().value("options/smoothzoomin").toBool(), false);
+    QCOMPARE(QSettings().value("options/transparencymode").toInt(), 2);
+    QCOMPARE(QSettings().value("options/slideshowloop").toBool(), false);
+    QCOMPARE(qvApp->getSettingsManager().getInt(SettingsManager::Setting::TransparencyMode), 2);
+
+    // OK saves every option and shortcut; leave the defaults for the other tests.
+    QSettings().remove("options");
+    QSettings().remove("shortcuts");
+    qvApp->getSettingsManager().loadSettings();
+    qvApp->getShortcutManager().updateShortcuts();
 }
 
 int main(int argc, char *argv[])

@@ -143,6 +143,13 @@ No row is slower beyond run-to-run noise.
 | Slim bar | eog's header-bar controls in a bar under the window manager's title bar: zoom out, the zoom level (type a value such as `150` or `150%` and press Enter; Escape or leaving the field puts the current value back), a ▾ menu with Best fit and eog's levels 33% to 2000%, zoom in, fullscreen, and a ⋮ menu in eog's order (Open, Open With, Image Properties, Slideshow, Preferences, About). Zoom in is off at 2000% and zoom out at the smallest zoom, as eog. No file name (the title bar shows it). Native style, no colours of its own; hidden in fullscreen; counted in the first-display size, so the 26/27 px border stays. Used as it is only with "Use the system title bar" (Options); otherwise it is the one bar below | `QVZoomBar`, `QVGraphicsView::zoomLevelChanged`, `QVZoom::formatPercent`/`parsePercent` |
 | One bar | on Linux the bar is the window's title bar, as eog's header bar: the window is frameless; the bar adds the file name (centred, shortened with "…", whole in the tooltip) and minimise, maximise/restore and close. Dragging the bar's empty space moves the window and a double-click maximises, both done by the window manager (so KWin's snapping and tiling work); a right-click opens the window manager's window menu (X11 `_GTK_SHOW_WINDOW_MENU`; Wayland `xdg_toplevel.show_window_menu`, Qt 6.5 and later). 5 px grips inside the edges resize (16 px corners); a 1 px outline marks the edge; KWin draws a shadow (24 px, from `KWindowShadow`). Grips, outline and shadow go while maximised or fullscreen. The window can't get narrower than the bar's controls plus 60 px of title. Each platform piece is optional at build time (a CMake status line for each): without one, that feature is missing and the window still works. "Use the system title bar" (Options, Linux, new windows) brings back the window manager's title bar with the slim bar under it | `QVWindowFrame`, `QVWindowPlatform`, `QVZoomBar::setWindowControls` |
 | Overlay buttons | eog's buttons over the image (`eog-scroll-view.c`): previous and next 12 px in from the side edges, vertically centred; rotate left and right joined, centred 12 px above the bottom. 44 x 40 px, near-black at about 93% opacity, 5 px corners, light icons (measured from eog 50.4). A pointer move over the image shows them (1 s fade in); they fade out (1 s) 2 s after the last move, and stay while the pointer is on one. They act through the window's actions, so previous/next are off with fewer than two images (as eog's gallery actions) and all four with no image. They never take focus, so the arrow keys still go to the image. eog has no setting to hide them (its `scroll-buttons` key is the gallery's), so neither does qtEog. Panning in a 1280 x 800 window is unchanged (median move 1.85–2.30 ms against 1.69–2.22 ms before, within noise) | `QVOverlayButtons` |
+| Preferences | eog's Image View and Slideshow pages come first in Preferences, with eog's sections, labels and defaults (`eog-preferences-dialog.ui`, `org.gnome.eog.gschema.xml`); qtEog's own pages follow. The background colour and the slideshow timer and direction moved there from the Window and Miscellaneous pages | `QVOptionsDialog::buildEogPages` |
+| Background | black by default, as eog's `background-color`; a saved `#212121` (qView's default, written by its dialog on every OK) is dropped once (migration step 3); fullscreen is always black, as `eog_window_run_fullscreen` | `settingsmanager.cpp`, `MainWindow::paintEvent` |
+| Smoothing | "Smooth images when zoomed out" and "... zoomed in" (eog's `extrapolate` and `interpolate`) choose by zoom direction; at exactly 100% nothing is smoothed, as eog. qView's own filtering and scaling switches (Image page) still apply on top | `QVGraphicsView::isSmoothingWanted` |
+| Automatic orientation | the EXIF orientation is followed (eog's `autorotate`); turning it off rereads the image and drops cached copies | `QVImageCore::readFile`, `settingsUpdated` |
+| Transparent parts | behind images with an alpha channel: eog's check pattern by default (8 px squares of `#808080` and `#cccccc` in screen pixels, counted from the image's corner), a custom colour, or nothing ("As background"). Panning a transparent 4000 x 3000 image at 100% in a 1280 x 800 window: 2.5 ms a move with the pattern, 2.3 ms without | `QVGraphicsView::drawBackground` |
+| Fullscreen upscale | "Expand images to fit screen" (eog's `upscale`) decides whether fullscreen enlarges small images | `QVGraphicsView::fitInViewMarginless` |
+| Slideshow loop | "Loop sequence" (eog's `loop`): off, the slideshow stops at the last image, as `slideshow_switch_cb`; next/previous always wrap, as eog's gallery | `MainWindow::slideshowAction` |
 
 ## Checked headless (xvfb and offscreen)
 
@@ -250,7 +257,9 @@ No row is slower beyond run-to-run noise.
 
 ## Differences from eog that remain
 
-- Background: eog's is black, qView's dark grey (`#212121`, a setting).
+- Preferences apply with OK or Apply (qView's dialog); eog applies each change at once. eog's
+  Plugins tab is not ported, and eog's slideshow runs in fullscreen while qtEog's runs in the
+  window as it is.
 - eog shrinks the window only when the image does not fit the whole screen; qView uses
   its existing max-window setting (now 85%) as the trigger.
 - With the wheel set to scroll, `Ctrl`+left drag still moves the window (a qView feature)
@@ -279,7 +288,7 @@ No row is slower beyond run-to-run noise.
   the bar in fullscreen.
 - The window buttons are qeog's own (icon theme, or text), not the window manager's, and
   always minimise, maximise, close in that order at the right.
-- Not yet ported: eog's settings and layout, and the Properties sidebar.
+- Not yet ported: eog's layout and the Properties sidebar.
 
 ## Open questions
 
