@@ -15,7 +15,7 @@ optdepends=('qt6-imageformats: TIFF, WebP and more formats'
             'kimageformats: AVIF, HEIF, JPEG XL, PSD, XCF and more formats')
 provides=("$_pkgname")
 conflicts=("$_pkgname")
-# main holds qtEog once the rebrand is merged; set another branch with #branch=<name>.
+# Builds the latest main; set another branch with #branch=<name>.
 source=("$_pkgname::git+https://github.com/Dusky-dev/qView-eog.git#branch=main")
 sha256sums=('SKIP')
 
