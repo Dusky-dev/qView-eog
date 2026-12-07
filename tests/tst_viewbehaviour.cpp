@@ -3706,6 +3706,111 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     // Square corners: none.
     QVERIFY(shortBar.hasHostedDecoration());
     QCOMPARE(shortBar.decorationCornerRadius(), 0.0);
+
+    // A theme for a blur behind it: the whole strip translucent, its corners no clearer than
+    // the rest. That isn't a rounded corner.
+    const auto makeTheme = [&](const QByteArray &name, const QByteArray &decorationSvg,
+                               const QByteArray &rc) {
+        QVERIFY(themes.mkpath(name));
+        for (const char *file : { "minimize.svg", "maximize.svg", "restore.svg", "close.svg" })
+            QVERIFY(QFile::copy(themes.filePath(QString("QvTest/") + file),
+                                themes.filePath(QString(name + "/") + file)));
+        write("../" + name + "/decoration.svg", decorationSvg);
+        write("../" + name + "/" + name + "rc",
+              "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
+              "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeBottom=0\n"
+              "ButtonSpacing=0\n" + rc);
+        write("../" + name + "/metadata.desktop",
+              "[Desktop Entry]\nName=" + name + "\nX-KDE-PluginInfo-Name=" + name.toLower()
+                      + "\n");
+        QFile file(kwinrc);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
+                   "theme=__aurorae__svg__" + name + "\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
+                   "BorderSize=None\nBorderSizeAuto=false\n");
+    };
+    const auto removeThemes = qScopeGuard([themes]() {
+        for (const char *name : { "QvClear", "QvCorner" })
+            QDir(themes.filePath(name)).removeRecursively();
+    });
+    QByteArray clear = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\">";
+    for (const auto &part : parts) {
+        const QList<QByteArray> xy = part.second.split(',');
+        clear += "<rect id=\"decoration-" + part.first + "\" x=\"" + xy.at(0) + "\" y=\""
+                + xy.at(1) + "\" width=\"10\" height=\"10\" fill=\"#102030\" "
+                "fill-opacity=\"0.8\"/>";
+    }
+    clear += "</svg>";
+    makeTheme("QvClear", clear,
+              "TitleEdgeTop=4\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=44\n"
+              "ButtonWidth=40\nButtonHeight=44\n");
+    QVZoomBar clearBar(view, nullptr);
+    clearBar.setAttribute(Qt::WA_TranslucentBackground);
+    clearBar.setWindowControls(true);
+    QVERIFY(clearBar.hasHostedDecoration());
+    QCOMPARE(clearBar.decorationCornerRadius(), 0.0);
+
+    // Rounded corners on a strip shorter than the bar, its close button reaching the right
+    // edge: the button is drawn whole where it is centred, its top right too, hovered or not
+    // (the strip's own corner art stays at the top, out of the button).
+    QByteArray corner = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\">";
+    for (const auto &part : parts) {
+        const QList<QByteArray> xy = part.second.split(',');
+        if (part.first == "topleft")
+            corner += "<path id=\"decoration-topleft\" d=\"M0,10 A10,10 0 0 1 10,0 L10,10 Z\" "
+                      "fill=\"#102030\"/>";
+        else if (part.first == "topright")
+            corner += "<path id=\"decoration-topright\" d=\"M20,0 A10,10 0 0 1 30,10 L20,10 Z\" "
+                      "fill=\"#102030\"/>";
+        else
+            corner += "<rect id=\"decoration-" + part.first + "\" x=\"" + xy.at(0) + "\" y=\""
+                    + xy.at(1) + "\" width=\"10\" height=\"10\" fill=\"#102030\"/>";
+    }
+    corner += "</svg>";
+    makeTheme("QvCorner", corner,
+              "TitleEdgeTop=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=16\n"
+              "ButtonWidth=40\nButtonHeight=16\n");
+    // Its close button with a mark in its own top right corner, as a rounded button has art
+    // there that the rows below it don't repeat.
+    const QByteArray marked =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\">"
+            "<g id=\"active-center\"><rect x=\"0\" y=\"0\" width=\"40\" height=\"30\" "
+            "fill=\"#00ff00\"/><rect x=\"36\" y=\"0\" width=\"4\" height=\"4\" "
+            "fill=\"#ffff00\"/></g>"
+            "<g id=\"hover-center\"><rect x=\"0\" y=\"40\" width=\"40\" height=\"30\" "
+            "fill=\"#ff0000\"/><rect x=\"36\" y=\"40\" width=\"4\" height=\"4\" "
+            "fill=\"#ff00ff\"/></g>"
+            "</svg>";
+    QVERIFY(QFile::remove(themes.filePath("QvCorner/close.svg")));
+    write("../QvCorner/close.svg", marked);
+    QVZoomBar cornerBar(view, nullptr);
+    cornerBar.setAttribute(Qt::WA_TranslucentBackground);
+    cornerBar.setWindowControls(true);
+    QVERIFY(cornerBar.hasHostedDecoration());
+    QVERIFY(cornerBar.decorationCornerRadius() > 5);
+    cornerBar.resize(qMax(cornerBar.controlsMinimumWidth(), 700), 50);
+    cornerBar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&cornerBar));
+    QTRY_VERIFY(cornerBar.height() > 16);
+    const QRect cornerButtons = cornerBar.decorationButtonsRect(false);
+    QCOMPARE(cornerButtons.right(), cornerBar.width() - 1);
+    QVERIFY(cornerButtons.top() > 0);
+    const auto cornerPixel = [&cornerBar](const QPoint &pos) {
+        return cornerBar.grab().toImage().pixelColor(pos * cornerBar.devicePixelRatioF()).name();
+    };
+    // The button's top right corner, where the window's corner would be at the strip's top.
+    const QPoint edge(cornerButtons.right() - 1, cornerButtons.top() + 1);
+    QTRY_COMPARE(cornerPixel(edge), QString("#ffff00"));
+    auto *cornerArea = cornerBar.findChild<QWidget *>("decorationButtonsRight");
+    QVERIFY(cornerArea);
+    const QPointF inCorner = cornerArea->mapFrom(&cornerBar, edge);
+    QEnterEvent cornerEnter(inCorner, inCorner, cornerArea->mapToGlobal(inCorner));
+    QApplication::sendEvent(cornerArea, &cornerEnter);
+    QTRY_COMPARE(cornerPixel(edge), QString("#ff00ff"));
+    QCOMPARE(cornerPixel(QPoint(cornerButtons.right() - 20, cornerButtons.center().y())),
+             QString("#ff0000"));
+    // Beside the group, above it, the strip.
+    QCOMPARE(cornerPixel(QPoint(cornerButtons.left() - 2, 0)), QString("#102030"));
 #endif
 }
 

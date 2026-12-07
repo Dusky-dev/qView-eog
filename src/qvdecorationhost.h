@@ -53,13 +53,16 @@ public:
     // The strip: the decoration's top border, as wide as the window.
     virtual qreal stripHeight() const = 0;
     // The window's corner radius as the decoration draws it (0 for square corners, or without
-    // an alpha channel): its own, else measured from what it leaves see-through.
+    // an alpha channel): its own, else measured from what it leaves see-through, against how
+    // see-through the strip itself is (a translucent one, for blur behind it, isn't a corner).
     virtual qreal cornerRadius() const = 0;
     // The left and right button groups in the strip (empty when a side has none).
     virtual QRectF leftButtons() const = 0;
     virtual QRectF rightButtons() const = 0;
     // Paints the strip at (0, 0).
     virtual void paint(QPainter *painter) = 0;
+    // Paints only the strip's buttons, where paint() puts them, on what is already there.
+    virtual void paintButtons(QPainter *painter) = 0;
     // A hover or mouse event, in strip coordinates; accepted when a button took it.
     virtual void sendEvent(QEvent *event) = 0;
 

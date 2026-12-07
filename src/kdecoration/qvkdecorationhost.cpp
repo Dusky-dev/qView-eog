@@ -350,11 +350,28 @@ public:
             painter.setClipRect(0, 0, box, box);
             decoration->paint(&painter, QRectF(0, 0, box, box));
         }
+        // Clearness against the strip's own alpha, inside the box away from the corner.
+        const int inside = qAlpha(image.pixel(box - 1, box - 1));
+        if (inside == 0 || qAlpha(image.pixel(0, 0)) > inside / 2)
+            return 0;
         qreal clear = 0;
         for (int y = 0; y < box; ++y)
             for (int x = 0; x < box; ++x)
-                clear += 1 - qAlpha(image.pixel(x, y)) / 255.0;
+                clear += qMax(0.0, 1 - qAlpha(image.pixel(x, y)) / qreal(inside));
         return std::sqrt(clear / (1 - M_PI / 4));
+    }
+
+    void paintButtons(QPainter *painter) override
+    {
+        if (!decoration)
+            return;
+        painter->save();
+        painter->setClipRect(QRectF(0, 0, state.width, decoration->borderTop()));
+        painter->translate(-decoration->borderLeft(), 0);
+        for (DecorationButton *button : decoration->findChildren<DecorationButton *>())
+            if (button->isVisible())
+                button->paint(painter, button->geometry());
+        painter->restore();
     }
 
     QRectF leftButtons() const override { return group(buttonTypes(config.buttonsLeft)); }
