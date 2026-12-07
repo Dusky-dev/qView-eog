@@ -112,6 +112,7 @@ private:
     QVDecorationConfig decorationConfig;
     std::unique_ptr<QVDecorationHost> decoration;
     bool decorationTried = false;
+    qreal cornerRadius = 0;
     // Over each button group: passes the pointer to the decoration.
     QWidget *decorationLeft = nullptr;
     QWidget *decorationRight = nullptr;

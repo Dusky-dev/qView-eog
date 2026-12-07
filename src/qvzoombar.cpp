@@ -464,7 +464,7 @@ QRect QVZoomBar::stripButtonsRect(bool left) const
 
 qreal QVZoomBar::decorationCornerRadius() const
 {
-    return decorated() ? decoration->cornerRadius() : 0;
+    return decorated() ? cornerRadius : 0;
 }
 
 QRect QVZoomBar::decorationButtonsRect(bool left) const
@@ -525,8 +525,9 @@ void QVZoomBar::loadDecoration()
                               << "its own";
         return;
     }
+    cornerRadius = host->cornerRadius();
     qCDebug(lcDecoration) << "hosted: title strip" << host->stripHeight() << "px, corner radius"
-                          << host->cornerRadius() << "px";
+                          << cornerRadius << "px";
     host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
 
     decoration = std::move(host);
@@ -649,15 +650,25 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
         decoration->paint(&painter);
         return;
     }
-    // A strip shorter than the bar: stretched as background (unsmoothed, its edge lines kept
-    // sharp), each button group drawn over it as it is, centred, on its neighbouring column
-    // of the strip stretched under it.
+    // A strip shorter than the bar: its top half drawn as it is at the top, its bottom half at
+    // the bottom and its middle row stretched between them (its corners and edge lines kept
+    // as drawn: stretched, a rounded corner pokes out of the window's), each button group drawn
+    // over it as it is, centred, on its neighbouring column of the strip drawn the same way.
     const qreal dpr = devicePixelRatioF();
     const QImage image = renderStrip(dpr);
     const auto source = [dpr](const QRect &rect) {
         return QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
     };
-    painter.drawImage(QRectF(0, 0, width(), height()), image, QRectF(image.rect()));
+    const int top = strip / 2;
+    const auto drawStrip = [&](const QRectF &target, int x, int width) {
+        painter.drawImage(QRectF(target.x(), 0, target.width(), top), image,
+                          source(QRect(x, 0, width, top)));
+        painter.drawImage(QRectF(target.x(), top, target.width(), height() - strip + 1), image,
+                          source(QRect(x, top, width, 1)));
+        painter.drawImage(QRectF(target.x(), height() - (strip - top), target.width(), strip - top),
+                          image, source(QRect(x, top, width, strip - top)));
+    };
+    drawStrip(QRectF(0, 0, width(), height()), 0, width());
     const int offset = decorationOffset();
     for (const bool left : { true, false }) {
         const QRect buttons = stripButtonsRect(left);
@@ -667,8 +678,7 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
         if (column < 0 || column >= width())
             column = left ? buttons.left() - 1 : buttons.right() + 1;
         column = qBound(0, column, width() - 1);
-        painter.drawImage(QRectF(buttons.left(), 0, buttons.width(), height()), image,
-                          source(QRect(column, 0, 1, strip)));
+        drawStrip(QRectF(buttons.left(), 0, buttons.width(), height()), column, 1);
         // At a fractional scale the group's top and bottom device rows are its artwork's
         // blended edges, which belong under the window's edge: left out.
         QRectF target(buttons.translated(0, offset));
@@ -677,7 +687,25 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
             target.adjust(0, 1 / dpr, 0, -1 / dpr);
             from.adjust(0, 1, 0, -1);
         }
+        // The group may reach into the window's rounded corner, which isn't drawn again lower
+        // down: there the group's row below the corner is stretched up instead.
+        const int corner = qCeil(cornerRadius) + 1;
+        const QRect corners[] = { QRect(0, offset, corner, corner),
+                                  QRect(width() - corner, offset, corner, corner) };
+        QRegion clip(rect());
+        for (const QRect &box : corners)
+            clip -= box;
+        painter.save();
+        painter.setClipRegion(clip);
         painter.drawImage(target, image, from);
+        painter.restore();
+        for (const QRect &box : corners) {
+            const QRect part = box & buttons.translated(0, offset);
+            if (!part.isEmpty())
+                painter.drawImage(
+                        QRectF(part), image,
+                        source(QRect(part.x(), part.bottom() + 1 - offset, part.width(), 1)));
+        }
     }
 }
 
