@@ -81,7 +81,7 @@ public:
     virtual QVDecorationHost *create() = 0;
 };
 
-#define QVDecorationHostFactory_iid "io.github.dusky_dev.qtEog.DecorationHostFactory/2"
+#define QVDecorationHostFactory_iid "io.github.dusky_dev.qtEog.DecorationHostFactory/3"
 Q_DECLARE_INTERFACE(QVDecorationHostFactory, QVDecorationHostFactory_iid)
 
 #endif // QVDECORATIONHOST_H

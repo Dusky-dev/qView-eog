@@ -3710,11 +3710,13 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     // A theme for a blur behind it: the whole strip translucent, its corners no clearer than
     // the rest. That isn't a rounded corner.
     const auto makeTheme = [&](const QByteArray &name, const QByteArray &decorationSvg,
-                               const QByteArray &rc) {
-        QVERIFY(themes.mkpath(name));
+                               const QByteArray &rc) -> bool {
+        if (!themes.mkpath(name))
+            return false;
         for (const char *file : { "minimize.svg", "maximize.svg", "restore.svg", "close.svg" })
-            QVERIFY(QFile::copy(themes.filePath(QString("QvTest/") + file),
-                                themes.filePath(QString(name + "/") + file)));
+            if (!QFile::copy(themes.filePath(QString("QvTest/") + file),
+                             themes.filePath(QString(name + "/") + file)))
+                return false;
         write("../" + name + "/decoration.svg", decorationSvg);
         write("../" + name + "/" + name + "rc",
               "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
@@ -3724,10 +3726,11 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
               "[Desktop Entry]\nName=" + name + "\nX-KDE-PluginInfo-Name=" + name.toLower()
                       + "\n");
         QFile file(kwinrc);
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                && file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
                    "theme=__aurorae__svg__" + name + "\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
-                   "BorderSize=None\nBorderSizeAuto=false\n");
+                   "BorderSize=None\nBorderSizeAuto=false\n")
+                > 0;
     };
     const auto removeThemes = qScopeGuard([themes]() {
         for (const char *name : { "QvClear", "QvCorner" })
@@ -3741,9 +3744,9 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
                 "fill-opacity=\"0.8\"/>";
     }
     clear += "</svg>";
-    makeTheme("QvClear", clear,
+    QVERIFY(makeTheme("QvClear", clear,
               "TitleEdgeTop=4\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=44\n"
-              "ButtonWidth=40\nButtonHeight=44\n");
+              "ButtonWidth=40\nButtonHeight=44\n"));
     QVZoomBar clearBar(view, nullptr);
     clearBar.setAttribute(Qt::WA_TranslucentBackground);
     clearBar.setWindowControls(true);
@@ -3767,9 +3770,9 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
                     + xy.at(1) + "\" width=\"10\" height=\"10\" fill=\"#102030\"/>";
     }
     corner += "</svg>";
-    makeTheme("QvCorner", corner,
+    QVERIFY(makeTheme("QvCorner", corner,
               "TitleEdgeTop=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=16\n"
-              "ButtonWidth=40\nButtonHeight=16\n");
+              "ButtonWidth=40\nButtonHeight=16\n"));
     // Its close button with a mark in its own top right corner, as a rounded button has art
     // there that the rows below it don't repeat.
     const QByteArray marked =
