@@ -44,7 +44,11 @@ public:
     // KWin's button places under Plasma (see kwinButtonLayout), else eog's: all on the right.
     static QPair<QString, QString> windowButtonLayout();
     // kwinrc's, with KWin's defaults, keeping only the buttons the bar has.
-    static QPair<QString, QString> kwinButtonLayout(const QString &kwinrcPath);
+    static QPair<QString, QString> kwinButtonLayout(const QStringList &kwinrc);
+    static QPair<QString, QString> kwinButtonLayout(const QString &kwinrcPath)
+    {
+        return kwinButtonLayout(QStringList{ kwinrcPath });
+    }
     // Breeze's look under Plasma: the colour scheme's title bar colours (an inactive window
     // takes the inactive ones) and Breeze's window buttons. Set by the bar itself under Plasma.
     void setKdeLook(const QVKdeLook::TitleBarColors &colors);
@@ -59,6 +63,8 @@ public:
     bool usesBreeze() const;
     // The decoration's button groups as drawn, in the bar's coordinates (empty without one).
     QRect decorationButtonsRect(bool left) const;
+    // The hosted decoration's window corner radius (0 without one, or for square corners).
+    qreal decorationCornerRadius() const;
 
     // With the hosted decoration, as high as its strip, or as the bar's controls where they
     // need more (for the window's first size).
@@ -106,6 +112,7 @@ private:
     QVDecorationConfig decorationConfig;
     std::unique_ptr<QVDecorationHost> decoration;
     bool decorationTried = false;
+    qreal cornerRadius = 0;
     // Over each button group: passes the pointer to the decoration.
     QWidget *decorationLeft = nullptr;
     QWidget *decorationRight = nullptr;

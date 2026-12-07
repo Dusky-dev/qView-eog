@@ -12,14 +12,16 @@
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QLoggingCategory>
 #include <QMenu>
 #include <QPainter>
 #include <QPointer>
 #include <QtMath>
-#include <QSettings>
 #include <QHelpEvent>
 #include <QToolButton>
 #include <QToolTip>
+
+Q_LOGGING_CATEGORY(lcDecoration, "qteog.decoration", QtWarningMsg)
 
 namespace {
 // eog_zoom_entry.c's zoom_levels: the free-zoom section of the zoom menu.
@@ -389,8 +391,8 @@ QVZoomBar::QVZoomBar(QVGraphicsView *view, QWidget *parent) : QToolBar(parent), 
     const auto layout = windowButtonLayout();
     if (QVKdeLook::isPlasma()) {
         const QVKdeLook::TitleBarColors colors = QVKdeLook::titleBarColors(
-                QVKdeLook::configFile("kdeglobals"), QApplication::palette(this));
-        decorationConfig = QVKdeLook::decorationConfig(QVKdeLook::configFile("kwinrc"), colors);
+                QVKdeLook::configFiles("kdeglobals"), QApplication::palette(this));
+        decorationConfig = QVKdeLook::decorationConfig(QVKdeLook::configFiles("kwinrc"), colors);
         buttonsLeft = layout.first;
         buttonsRight = layout.second;
         setKdeLook(colors);
@@ -417,10 +419,10 @@ QPair<QString, QString> QVZoomBar::windowButtonLayout()
     // Under Plasma, as KWin places its title bar buttons; elsewhere eog's (GNOME's default).
     if (!QVKdeLook::isPlasma())
         return { QString(), QStringLiteral("IAX") };
-    return kwinButtonLayout(QVKdeLook::configFile("kwinrc"));
+    return kwinButtonLayout(QVKdeLook::configFiles("kwinrc"));
 }
 
-QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
+QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QStringList &kwinrc)
 {
     // kwinrc's [org.kde.kdecoration2] ButtonsOnLeft and ButtonsOnRight, KWin's defaults "MS"
     // ("MSE" in current KWin) and "HIAX". Only minimise (I), maximise (A) and close (X) have
@@ -428,12 +430,9 @@ QPair<QString, QString> QVZoomBar::kwinButtonLayout(const QString &kwinrcPath)
     // from capture and spacers are left out.
     QString left = QStringLiteral("MS");
     QString right = QStringLiteral("HIAX");
-    if (!kwinrcPath.isEmpty()) {
-        QSettings kwinrc(kwinrcPath, QSettings::IniFormat);
-        kwinrc.beginGroup("org.kde.kdecoration2");
-        left = kwinrc.value("ButtonsOnLeft", left).toString();
-        right = kwinrc.value("ButtonsOnRight", right).toString();
-    }
+    const auto group = QVKdeLook::readKConfig(kwinrc).value("org.kde.kdecoration2");
+    left = group.value("ButtonsOnLeft", left);
+    right = group.value("ButtonsOnRight", right);
     QString seen;
     const auto keep = [&seen](const QString &codes) {
         QString kept;
@@ -461,6 +460,11 @@ QRect QVZoomBar::stripButtonsRect(bool left) const
         return QRect();
     const QRectF rect = left ? decoration->leftButtons() : decoration->rightButtons();
     return rect.isEmpty() ? QRect() : rect.toAlignedRect();
+}
+
+qreal QVZoomBar::decorationCornerRadius() const
+{
+    return decorated() ? cornerRadius : 0;
 }
 
 QRect QVZoomBar::decorationButtonsRect(bool left) const
@@ -503,16 +507,27 @@ void QVZoomBar::loadDecoration()
 #else
     if (!QVKdeLook::isPlasma())
         return;
+    // QT_LOGGING_RULES=qteog.decoration=true tells why the bar has, or hasn't, the decoration.
+    qCDebug(lcDecoration) << "kwinrc files" << QVKdeLook::configFiles("kwinrc") << "library"
+                          << decorationConfig.library << "theme" << decorationConfig.theme;
     std::unique_ptr<QVDecorationHost> host(QVKdeLook::createDecorationHost());
-    if (!host)
+    if (!host) {
+        qCDebug(lcDecoration) << "no decoration module: the bar keeps its own buttons";
         return;
+    }
     QVDecorationConfig config = decorationConfig;
     config.buttonsLeft = buttonsLeft;
     config.buttonsRight = buttonsRight;
     config.alphaChannelSupported = window()->testAttribute(Qt::WA_TranslucentBackground);
     host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
-    if (!host->load(config))
+    if (!host->load(config)) {
+        qCDebug(lcDecoration) << "the decoration didn't load, or has no buttons: the bar keeps"
+                              << "its own";
         return;
+    }
+    cornerRadius = host->cornerRadius();
+    qCDebug(lcDecoration) << "hosted: title strip" << host->stripHeight() << "px, corner radius"
+                          << cornerRadius << "px";
     host->setWindow(qMax(width(), 400), isActiveWindow(), maximizedLook, devicePixelRatioF());
 
     decoration = std::move(host);
@@ -635,15 +650,33 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
         decoration->paint(&painter);
         return;
     }
-    // A strip shorter than the bar: stretched as background (unsmoothed, its edge lines kept
-    // sharp), each button group drawn over it as it is, centred, on its neighbouring column
-    // of the strip stretched under it.
+    // A strip shorter than the bar: its top half drawn as it is at the top, its bottom half at
+    // the bottom and its middle row stretched between them (its corners and edge lines kept
+    // as drawn: stretched, a rounded corner pokes out of the window's). Under each button
+    // group the strip beside it is drawn the same way, and the group's buttons alone over
+    // that, centred: the strip's corner art stays out of the window's middle.
     const qreal dpr = devicePixelRatioF();
     const QImage image = renderStrip(dpr);
     const auto source = [dpr](const QRect &rect) {
         return QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr);
     };
-    painter.drawImage(QRectF(0, 0, width(), height()), image, QRectF(image.rect()));
+    const int top = strip / 2;
+    const auto drawStrip = [&](const QRectF &target, int x, int width) {
+        painter.drawImage(QRectF(target.x(), 0, target.width(), top), image,
+                          source(QRect(x, 0, width, top)));
+        painter.drawImage(QRectF(target.x(), top, target.width(), height() - strip + 1), image,
+                          source(QRect(x, top, width, 1)));
+        painter.drawImage(QRectF(target.x(), height() - (strip - top), target.width(), strip - top),
+                          image, source(QRect(x, top, width, strip - top)));
+    };
+    drawStrip(QRectF(0, 0, width(), height()), 0, width());
+    QImage buttonsImage(image.size(), QImage::Format_ARGB32_Premultiplied);
+    buttonsImage.setDevicePixelRatio(dpr);
+    buttonsImage.fill(Qt::transparent);
+    {
+        QPainter buttonsPainter(&buttonsImage);
+        decoration->paintButtons(&buttonsPainter);
+    }
     const int offset = decorationOffset();
     for (const bool left : { true, false }) {
         const QRect buttons = stripButtonsRect(left);
@@ -653,8 +686,7 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
         if (column < 0 || column >= width())
             column = left ? buttons.left() - 1 : buttons.right() + 1;
         column = qBound(0, column, width() - 1);
-        painter.drawImage(QRectF(buttons.left(), 0, buttons.width(), height()), image,
-                          source(QRect(column, 0, 1, strip)));
+        drawStrip(QRectF(buttons.left(), 0, buttons.width(), height()), column, 1);
         // At a fractional scale the group's top and bottom device rows are its artwork's
         // blended edges, which belong under the window's edge: left out.
         QRectF target(buttons.translated(0, offset));
@@ -663,7 +695,7 @@ void QVZoomBar::paintEvent(QPaintEvent *event)
             target.adjust(0, 1 / dpr, 0, -1 / dpr);
             from.adjust(0, 1, 0, -1);
         }
-        painter.drawImage(target, image, from);
+        painter.drawImage(target, buttonsImage, from);
     }
 }
 

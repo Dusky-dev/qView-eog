@@ -19,10 +19,12 @@
 #include <QEvent>
 #include <QHoverEvent>
 #include <QMouseEvent>
+#include <QImage>
 #include <QPainter>
 #include <QPointer>
 #include <QToolTip>
 
+#include <cmath>
 #include <memory>
 
 using namespace KDecoration3;
@@ -326,6 +328,51 @@ public:
     }
 
     qreal stripHeight() const override { return decoration ? decoration->borderTop() : 0; }
+
+    qreal cornerRadius() const override
+    {
+        if (!decoration)
+            return 0;
+        // KDecoration3's radius where the decoration sets one (Aurorae doesn't).
+        const qreal given = decoration->borderRadius().topLeft();
+        if (given > 0)
+            return given;
+        // Else from its painting: the top left corner, drawn on nothing, is see-through outside
+        // a quarter circle, r²(1 - π/4) of it, blended edge included.
+        const QSizeF size = decoration->size();
+        const int box = qMin(32, int(qMin(size.width(), size.height()) / 2));
+        if (box <= 0)
+            return 0;
+        QImage image(box, box, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        {
+            QPainter painter(&image);
+            painter.setClipRect(0, 0, box, box);
+            decoration->paint(&painter, QRectF(0, 0, box, box));
+        }
+        // Clearness against the strip's own alpha, inside the box away from the corner.
+        const int inside = qAlpha(image.pixel(box - 1, box - 1));
+        if (inside == 0 || qAlpha(image.pixel(0, 0)) > inside / 2)
+            return 0;
+        qreal clear = 0;
+        for (int y = 0; y < box; ++y)
+            for (int x = 0; x < box; ++x)
+                clear += qMax(0.0, 1 - qAlpha(image.pixel(x, y)) / qreal(inside));
+        return std::sqrt(clear / (1 - M_PI / 4));
+    }
+
+    void paintButtons(QPainter *painter) override
+    {
+        if (!decoration)
+            return;
+        painter->save();
+        painter->setClipRect(QRectF(0, 0, state.width, decoration->borderTop()));
+        painter->translate(-decoration->borderLeft(), 0);
+        for (DecorationButton *button : decoration->findChildren<DecorationButton *>())
+            if (button->isVisible())
+                button->paint(painter, button->geometry());
+        painter->restore();
+    }
 
     QRectF leftButtons() const override { return group(buttonTypes(config.buttonsLeft)); }
     QRectF rightButtons() const override { return group(buttonTypes(config.buttonsRight)); }

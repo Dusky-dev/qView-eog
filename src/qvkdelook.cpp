@@ -58,15 +58,41 @@ bool QVKdeLook::isPlasma()
             .contains("KDE", Qt::CaseInsensitive);
 }
 
-QString QVKdeLook::configFile(const QString &name)
+QStringList QVKdeLook::configFiles(const QString &name)
 {
+    QStringList files;
+    const auto add = [&files](const QString &path) {
+        if (QFileInfo(path).isFile() && !files.contains(path))
+            files << path;
+    };
     // A Flatpak's config directory is its own; with --filesystem=host the user's is in reach.
     if (!qEnvironmentVariableIsEmpty("FLATPAK_ID")) {
-        const QString host = QDir::home().filePath(".config/" + name);
-        if (QFileInfo(host).isFile())
-            return host;
+        add(QDir::home().filePath(".config/" + name));
+        add(QDir::home().filePath(".config/kdedefaults/" + name));
+        return files;
     }
-    return QStandardPaths::locate(QStandardPaths::GenericConfigLocation, name);
+    const QString home = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    add(QDir(home).filePath(name));
+    // Plasma's kdedefaults, also where XDG_CONFIG_DIRS doesn't name it (a session started
+    // another way).
+    add(QDir(home).filePath("kdedefaults/" + name));
+    for (const QString &path :
+         QStandardPaths::locateAll(QStandardPaths::GenericConfigLocation, name))
+        add(path);
+    return files;
+}
+
+QHash<QString, QHash<QString, QString>> QVKdeLook::readKConfig(const QStringList &paths)
+{
+    Groups groups;
+    // The least important first, each later file's keys over it.
+    for (auto it = paths.crbegin(); it != paths.crend(); ++it) {
+        const Groups file = readKConfig(*it);
+        for (auto group = file.cbegin(); group != file.cend(); ++group)
+            for (auto key = group->cbegin(); key != group->cend(); ++key)
+                groups[group.key()][key.key()] = key.value();
+    }
+    return groups;
 }
 
 QHash<QString, QHash<QString, QString>> QVKdeLook::readKConfig(const QString &path)
@@ -109,10 +135,10 @@ QColor QVKdeLook::mix(const QColor &c1, const QColor &c2, qreal bias)
                             channel(c1.blueF(), c2.blueF()), channel(c1.alphaF(), c2.alphaF()));
 }
 
-QVKdeLook::TitleBarColors QVKdeLook::titleBarColors(const QString &kdeglobalsPath,
+QVKdeLook::TitleBarColors QVKdeLook::titleBarColors(const QStringList &kdeglobals,
                                                     const QPalette &fallback)
 {
-    const Groups groups = readKConfig(kdeglobalsPath);
+    const Groups groups = readKConfig(kdeglobals);
     TitleBarColors colors;
     colors.activeBackground = fallback.color(QPalette::Active, QPalette::Window);
     colors.activeForeground = fallback.color(QPalette::Active, QPalette::WindowText);
@@ -215,8 +241,14 @@ qreal QVKdeLook::cornerRadius(const QFont &font)
 QVDecorationConfig QVKdeLook::decorationConfig(const QString &kwinrcPath,
                                                const TitleBarColors &colors)
 {
+    return decorationConfig(QStringList{ kwinrcPath }, colors);
+}
+
+QVDecorationConfig QVKdeLook::decorationConfig(const QStringList &kwinrc,
+                                               const TitleBarColors &colors)
+{
     // KWin's DecorationBridge and SettingsImpl::readSettings: Breeze when no library is set.
-    const auto group = readKConfig(kwinrcPath).value("org.kde.kdecoration2");
+    const auto group = readKConfig(kwinrc).value("org.kde.kdecoration2");
     QVDecorationConfig config;
     config.library = group.value("library", "org.kde.breeze");
     config.theme = group.value("theme");
