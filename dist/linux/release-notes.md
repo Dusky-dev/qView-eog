@@ -50,11 +50,12 @@ Each file passed a smoke test in CI: it starts and prints its version. Earlier l
 - KDE Plasma 6 on Wayland (the 1.0 Arch package): the first open at eog's size, one title bar, the right-click window menu, the KWin shadow, and moving, snapping, maximising and resizing the window.
 - The 1.2 window decoration in a Plasma 6.8.3 container under Xvfb, with the Breeze widget style: Breeze, Oxygen and the Willow Dark Aurorae theme, hover and press, at 1×, 1.5× and 2× scaling.
 - KDE Plasma on Wayland, the 1.2 Arch package: eog's Properties side pane, and the bar's height and 16 px icons.
-- KDE Plasma on Wayland, a build of this source: the bar hosts the window decoration set by a global theme (WillowDarkAlt, an Aurorae theme).
 - New in 1.3, in the same container under X11 with a compositor: the decoration read where a global theme puts it (`~/.config/kdedefaults`); rounded window corners taken from the decoration (Willow Dark, WillowDarkAlt, Oxygen), square ones for a theme that draws none (Willow Dark Alt (Shaders)), and the window buttons drawn whole when hovered, at 1× and 1.5×.
+- KDE Plasma on Wayland, the 1.3 Arch package: the bar hosts the global theme's decoration (WillowDarkAlt) with rounded window corners and the close button drawn whole when hovered; with Willow Dark Alt (Shaders) the window is square, as the desktop's other windows are with that theme.
+- New in 1.4, in the Arch container: Mac icons (`image/x-icns`) are now among the file types qtEog declares, and an `.icns` file opens (with `qt6-imageformats` installed).
 
 ## Not tested yet
-- New in 1.3, not yet seen on a Plasma desktop: rounded corners and hovered buttons with a hosted decoration. A theme that draws no rounded corner of its own, such as Willow Dark Alt (Shaders), gives a square window. Fixed in 1.3 after reports from a Plasma desktop: 1.2 drew Breeze's buttons when the decoration came from a global theme, gave the window square corners, and drew a glitch in the corner by the close button.
+- New in 1.4, not yet seen on a Plasma desktop: Plasma listing qtEog for Mac icons without the "does not advertise support" note.
 - The bar drawn by the window decoration (new in 1.2) is in the Arch package only. The AppImage and the Flatpak keep the bar's own buttons, and so do Aurorae QML themes such as Plastik. The part that hosts the decoration is tied to the Plasma version: after a Plasma update, rebuild the Arch package, or the bar falls back to its own buttons until you do.
 - New in 1.2, not yet seen on a Plasma desktop: eog's right-click menu.
 - New in 1.1, not yet seen on Plasma: the bar in Breeze's look (title bar colours from the colour scheme, Breeze-drawn window buttons) and rounded window corners with the KWin shadow under them.
