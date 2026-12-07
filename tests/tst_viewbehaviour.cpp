@@ -3721,15 +3721,17 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
         write("../" + name + "/" + name + "rc",
               "[General]\nActiveTextColor=255,255,255\nInactiveTextColor=200,200,200\n"
               "[Layout]\nBorderLeft=0\nBorderRight=0\nBorderBottom=0\nTitleEdgeBottom=0\n"
-              "ButtonSpacing=0\n" + rc);
+              "ButtonSpacing=0\n"
+                      + rc);
         write("../" + name + "/metadata.desktop",
-              "[Desktop Entry]\nName=" + name + "\nX-KDE-PluginInfo-Name=" + name.toLower()
-                      + "\n");
+              "[Desktop Entry]\nName=" + name + "\nX-KDE-PluginInfo-Name=" + name.toLower() + "\n");
         QFile file(kwinrc);
         return file.open(QIODevice::WriteOnly | QIODevice::Truncate)
                 && file.write("[org.kde.kdecoration2]\nlibrary=org.kde.kwin.aurorae\n"
-                   "theme=__aurorae__svg__" + name + "\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
-                   "BorderSize=None\nBorderSizeAuto=false\n")
+                              "theme=__aurorae__svg__"
+                              + name
+                              + "\nButtonsOnLeft=\nButtonsOnRight=IAX\n"
+                                "BorderSize=None\nBorderSizeAuto=false\n")
                 > 0;
     };
     const auto removeThemes = qScopeGuard([themes]() {
@@ -3739,14 +3741,14 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     QByteArray clear = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\">";
     for (const auto &part : parts) {
         const QList<QByteArray> xy = part.second.split(',');
-        clear += "<rect id=\"decoration-" + part.first + "\" x=\"" + xy.at(0) + "\" y=\""
-                + xy.at(1) + "\" width=\"10\" height=\"10\" fill=\"#102030\" "
-                "fill-opacity=\"0.8\"/>";
+        clear += "<rect id=\"decoration-" + part.first + "\" x=\"" + xy.at(0) + "\" y=\"" + xy.at(1)
+                + "\" width=\"10\" height=\"10\" fill=\"#102030\" "
+                  "fill-opacity=\"0.8\"/>";
     }
     clear += "</svg>";
     QVERIFY(makeTheme("QvClear", clear,
-              "TitleEdgeTop=4\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=44\n"
-              "ButtonWidth=40\nButtonHeight=44\n"));
+                      "TitleEdgeTop=4\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=44\n"
+                      "ButtonWidth=40\nButtonHeight=44\n"));
     QVZoomBar clearBar(view, nullptr);
     clearBar.setAttribute(Qt::WA_TranslucentBackground);
     clearBar.setWindowControls(true);
@@ -3771,8 +3773,8 @@ void ViewBehaviourTests::zoomBarHostedDecoration()
     }
     corner += "</svg>";
     QVERIFY(makeTheme("QvCorner", corner,
-              "TitleEdgeTop=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=16\n"
-              "ButtonWidth=40\nButtonHeight=16\n"));
+                      "TitleEdgeTop=0\nTitleEdgeLeft=0\nTitleEdgeRight=0\nTitleHeight=16\n"
+                      "ButtonWidth=40\nButtonHeight=16\n"));
     // Its close button with a mark in its own top right corner, as a rounded button has art
     // there that the rows below it don't repeat.
     const QByteArray marked =
