@@ -49,9 +49,13 @@ Each file passed a smoke test in CI: it starts and prints its version. Earlier l
 - The Flatpak runs in its sandbox; the Arch package builds, passes namcap, installs and runs.
 - KDE Plasma 6 on Wayland (the 1.0 Arch package): the first open at eog's size, one title bar, the right-click window menu, the KWin shadow, and moving, snapping, maximising and resizing the window.
 - The 1.2 window decoration in a Plasma 6.8.3 container under Xvfb, with the Breeze widget style: Breeze, Oxygen and the Willow Dark Aurorae theme, hover and press, at 1×, 1.5× and 2× scaling.
+- KDE Plasma on Wayland, the 1.2 Arch package: eog's Properties side pane, and the bar's height and 16 px icons.
+- KDE Plasma on Wayland, a build of this source: the bar hosts the window decoration set by a global theme (WillowDarkAlt, an Aurorae theme).
+- New in 1.3, in the same container under X11 with a compositor: the decoration read where a global theme puts it (`~/.config/kdedefaults`); rounded window corners taken from the decoration (Willow Dark, WillowDarkAlt, Oxygen), square ones for a theme that draws none (Willow Dark Alt (Shaders)), and the window buttons drawn whole when hovered, at 1× and 1.5×.
 
 ## Not tested yet
-- New in 1.2, not yet seen on a Plasma desktop: the bar is drawn by the window decoration set in Plasma (KDecoration plugins such as Breeze and Oxygen, and Aurorae SVG themes). Only the Arch package does this. The AppImage and the Flatpak keep the bar's own buttons, and so do Aurorae QML themes such as Plastik. The part that hosts the decoration is tied to the Plasma version: after a Plasma update, rebuild the Arch package, or the bar falls back to its own buttons until you do.
-- Also new in 1.2, not yet seen on a Plasma desktop: eog's Properties (Image Properties, the image's Properties and Alt+Return open the side pane), eog's right-click menu and 16 px bar icons.
+- New in 1.3, not yet seen on a Plasma desktop: rounded corners and hovered buttons with a hosted decoration. A theme that draws no rounded corner of its own, such as Willow Dark Alt (Shaders), gives a square window. Fixed in 1.3 after reports from a Plasma desktop: 1.2 drew Breeze's buttons when the decoration came from a global theme, gave the window square corners, and drew a glitch in the corner by the close button.
+- The bar drawn by the window decoration (new in 1.2) is in the Arch package only. The AppImage and the Flatpak keep the bar's own buttons, and so do Aurorae QML themes such as Plastik. The part that hosts the decoration is tied to the Plasma version: after a Plasma update, rebuild the Arch package, or the bar falls back to its own buttons until you do.
+- New in 1.2, not yet seen on a Plasma desktop: eog's right-click menu.
 - New in 1.1, not yet seen on Plasma: the bar in Breeze's look (title bar colours from the colour scheme, Breeze-drawn window buttons) and rounded window corners with the KWin shadow under them.
 - The Flatpak on a desktop: where a deleted file goes, and what Open With lists.
