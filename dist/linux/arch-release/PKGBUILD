@@ -1,7 +1,7 @@
 # Maintainer: Dusky-dev
 # Builds a tagged release. For the latest commit on main, use ../arch/PKGBUILD (qteog-git).
 pkgname=qteog
-pkgver=1.3
+pkgver=1.4
 pkgrel=1
 pkgdesc='Qt image viewer that behaves like Eye of GNOME (a modified qView)'
 arch=('x86_64' 'aarch64')
