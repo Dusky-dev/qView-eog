@@ -547,7 +547,7 @@ void MainWindow::refreshProperties()
 
 void MainWindow::updateWindowTitle()
 {
-    QString newString = "qtEog";
+    QString newString = "qtEoG";
     if (getCurrentFileDetails().fileInfo.isFile()) {
         switch (qvApp->getSettingsManager().getInt(SettingsManager::Setting::TitleBarMode)) {
         case 1: {
@@ -570,7 +570,7 @@ void MainWindow::updateWindowTitle()
                 newString +=
                         " - " + QVInfoDialog::formatBytes(getCurrentFileDetails().fileInfo.size());
             }
-            newString += " - qtEog";
+            newString += " - qtEoG";
             break;
         }
         }

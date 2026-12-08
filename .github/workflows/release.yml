@@ -1,7 +1,7 @@
 name: Release
 # Every push builds the AppImage (on Arch) and a Flatpak bundle, smoke-tests both, and rehearses the
 # release notes. A pushed tag that matches the CMake version (for example 1.0, no "v": the update
-# checker reads tag_name as a number) also publishes a pre-release with the AppImage, the Flatpak
+# checker reads tag_name as a number) also publishes a release with the AppImage, the Flatpak
 # bundle and the release PKGBUILD.
 on:
   push:
@@ -126,10 +126,10 @@ jobs:
           cat notes.md
           ls -l files
 
-      - name: Publish the pre-release
+      - name: Publish the release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "qtEog $GITHUB_REF_NAME (pre-release)" --notes-file notes.md files/*
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "qtEoG $GITHUB_REF_NAME" --notes-file notes.md files/*

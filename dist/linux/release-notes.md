@@ -1,6 +1,4 @@
-**qtEog** @VERSION@, a fork of qView that behaves like Eye of GNOME 50.x, made for KDE Plasma on Wayland.
-
-This is a **pre-release**.
+**qtEoG** @VERSION@, a fork of qView that behaves like Eye of GNOME 50.x, made for KDE Plasma on Wayland.
 
 Built by GitHub Actions from commit @COMMIT@.
 
@@ -52,10 +50,12 @@ Each file passed a smoke test in CI: it starts and prints its version. Earlier l
 - KDE Plasma on Wayland, the 1.2 Arch package: eog's Properties side pane, and the bar's height and 16 px icons.
 - New in 1.3, in the same container under X11 with a compositor: the decoration read where a global theme puts it (`~/.config/kdedefaults`); rounded window corners taken from the decoration (Willow Dark, WillowDarkAlt, Oxygen), square ones for a theme that draws none (Willow Dark Alt (Shaders)), and the window buttons drawn whole when hovered, at 1× and 1.5×.
 - KDE Plasma on Wayland, the 1.3 Arch package: the bar hosts the global theme's decoration (WillowDarkAlt) with rounded window corners and the close button drawn whole when hovered; with Willow Dark Alt (Shaders) the window is square, as the desktop's other windows are with that theme.
-- New in 1.4, in the Arch container: Mac icons (`image/x-icns`) are now among the file types qtEog declares, and an `.icns` file opens (with `qt6-imageformats` installed).
+- New in 1.4, in the Arch container: Mac icons (`image/x-icns`) are now among the file types qtEoG declares, and an `.icns` file opens (with `qt6-imageformats` installed).
+- KDE Plasma on Wayland, the 1.4 Arch package: Plasma lists qtEoG for Mac icons without the "does not advertise support" note.
+- New in 1.5, in the build: the new icon at every size the package installs (16 to 256 px); the name qtEoG in the window title, the About window and the menus. The program, package, settings folder and app ID keep the old spelling (`qteog`, `qtEog`), so settings carry over.
 
 ## Not tested yet
-- New in 1.4, not yet seen on a Plasma desktop: Plasma listing qtEog for Mac icons without the "does not advertise support" note.
+- New in 1.5, not yet seen on a Plasma desktop: the new icon and the name qtEoG (in the launcher, the title bar and the About window).
 - The bar drawn by the window decoration (new in 1.2) is in the Arch package only. The AppImage and the Flatpak keep the bar's own buttons, and so do Aurorae QML themes such as Plastik. The part that hosts the decoration is tied to the Plasma version: after a Plasma update, rebuild the Arch package, or the bar falls back to its own buttons until you do.
 - New in 1.2, not yet seen on a Plasma desktop: eog's right-click menu.
 - New in 1.1, not yet seen on Plasma: the bar in Breeze's look (title bar colours from the colour scheme, Breeze-drawn window buttons) and rounded window corners with the KWin shadow under them.
