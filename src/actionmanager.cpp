@@ -868,7 +868,7 @@ void ActionManager::initializeActionLibrary()
     auto *aboutAction = new QAction(QIcon::fromTheme("help-about"), tr("&About"));
 #ifdef Q_OS_MACOS
     //: This is for the about dialog on mac
-    aboutAction->setText(tr("&About qtEog"));
+    aboutAction->setText(tr("&About qtEoG"));
 #endif
     actionLibrary.insert("about", aboutAction);
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build qtEog-<version>-<arch>.AppImage with linuxdeploy and its Qt plugin.
+# Build qtEoG-<version>-<arch>.AppImage with linuxdeploy and its Qt plugin.
 #
 # It downloads linuxdeploy's "continuous" AppImages (unpinned) into WORK_DIR/tools and runs them.
 # Built on Arch (Qt 6.12.1, KF 6.32) on 2026-12-05.
@@ -65,7 +65,7 @@ if [ -d "$plugins/kf6/kwindowsystem" ]; then
     deploy_deps=(--deploy-deps-only "$appdir/usr/plugins/kf6/kwindowsystem")
 fi
 
-export LDAI_OUTPUT="qtEog-$version-$arch.AppImage"
+export LDAI_OUTPUT="qtEoG-$version-$arch.AppImage"
 cd "$work"
 linuxdeploy-"$arch".AppImage --appdir "$appdir" \
     --desktop-file "$appdir/usr/share/applications/$id.desktop" \

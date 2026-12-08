@@ -1,8 +1,8 @@
-<h1 align=center>qtEog</h1>
+<h1 align=center>qtEoG</h1>
 
 <p align=center>A Qt image viewer that behaves like Eye of GNOME.</p>
 
-qtEog follows Eye of GNOME 50's behaviour: zoom steps and limits, fit to window, keys, mouse buttons,
+qtEoG follows Eye of GNOME 50's behaviour: zoom steps and limits, fit to window, keys, mouse buttons,
 drag and drop, and one header bar that holds the window controls (KWin still moves, snaps and
 shadows the window). It is a modified version of [qView](https://github.com/jurplel/qView) by
 jurplel and the qView contributors, under the GPLv3.
@@ -34,7 +34,7 @@ flatpak-builder --user --install --install-deps-from=flathub --force-clean build
 dist/scripts/appimage.sh
 ```
 
-This builds `bin/appimage/qtEog-<version>-x86_64.AppImage`, with Qt, the Wayland and xcb platform
+This builds `bin/appimage/qtEoG-<version>-x86_64.AppImage`, with Qt, the Wayland and xcb platform
 plugins and KWindowSystem's plugins inside. It uses the system's X11/xcb, Wayland client, OpenGL and font
 libraries, as AppImages do, and runs on systems with the build system's glibc or newer, so build it on
 the oldest system it should run on. It downloads linuxdeploy and its Qt plugin first.
@@ -45,4 +45,4 @@ the oldest system it should run on. It downloads linuxdeploy and its Qt plugin f
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build && sudo cmake --install build
 ```
 
-Notes on how qtEog matches eog, and what still differs: [docs/eog-behaviour.md](docs/eog-behaviour.md).
+Notes on how qtEoG matches eog, and what still differs: [docs/eog-behaviour.md](docs/eog-behaviour.md).

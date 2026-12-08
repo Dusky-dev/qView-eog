@@ -532,6 +532,8 @@ void ViewBehaviourTests::mainWindowDoubleClickAndMiddleButton()
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // With no image the title is the program's name.
+    QCOMPARE(window.windowTitle(), QString("qtEoG"));
     auto *windowView = window.findChild<QVGraphicsView *>();
     QSignalSpy spy(windowView, &QVGraphicsView::fileChanged);
     window.openFile(largePath);

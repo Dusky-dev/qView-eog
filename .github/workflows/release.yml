@@ -1,7 +1,7 @@
 name: Release
 # Every push builds the AppImage (on Arch) and a Flatpak bundle, smoke-tests both, and rehearses the
 # release notes. A pushed tag that matches the CMake version (for example 1.0, no "v": the update
-# checker reads tag_name as a number) also publishes a pre-release with the AppImage, the Flatpak
+# checker reads tag_name as a number) also publishes a release with the AppImage, the Flatpak
 # bundle and the release PKGBUILD.
 on:
   push:
@@ -26,7 +26,7 @@ jobs:
 
       - name: Smoke test
         run: |
-          file=$(ls bin/appimage/qtEog-*.AppImage)
+          file=$(ls bin/appimage/qtEoG-*.AppImage)
           Xvfb :99 -nolisten tcp &
           sleep 2
           out=$(DISPLAY=:99 QT_QPA_PLATFORM=xcb "$file" --appimage-extract-and-run --version)
@@ -60,11 +60,11 @@ jobs:
             build-flatpak dist/linux/flatpak/io.github.dusky_dev.qtEog.yml
           mkdir out
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-            repo "out/qtEog-$version-x86_64.flatpak" io.github.dusky_dev.qtEog
+            repo "out/qtEoG-$version-x86_64.flatpak" io.github.dusky_dev.qtEog
 
       - name: Smoke test
         run: |
-          file=$(ls out/qtEog-*.flatpak)
+          file=$(ls out/qtEoG-*.flatpak)
           flatpak install --user -y --noninteractive "$file"
           out=$(flatpak run --env=QT_QPA_PLATFORM=offscreen io.github.dusky_dev.qtEog --version)
           echo "$out"
@@ -106,8 +106,8 @@ jobs:
       - name: Write the release notes
         run: |
           cp dist/linux/arch-release/PKGBUILD files/PKGBUILD
-          appimage=$(cd files && ls qtEog-*.AppImage)
-          flatpak=$(cd files && ls qtEog-*.flatpak)
+          appimage=$(cd files && ls qtEoG-*.AppImage)
+          flatpak=$(cd files && ls qtEoG-*.flatpak)
           sum() { sha256sum "files/$1" | cut -d' ' -f1; }
           sed -e "s|@VERSION@|$VERSION|g" \
               -e "s|@COMMIT@|$GITHUB_SHA|g" \
@@ -126,10 +126,10 @@ jobs:
           cat notes.md
           ls -l files
 
-      - name: Publish the pre-release
+      - name: Publish the release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "qtEog $GITHUB_REF_NAME (pre-release)" --notes-file notes.md files/*
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "qtEoG $GITHUB_REF_NAME" --notes-file notes.md files/*

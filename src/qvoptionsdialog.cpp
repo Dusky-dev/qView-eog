@@ -678,7 +678,7 @@ void QVOptionsDialog::languageComboBoxCurrentIndexChanged(int index)
     Q_UNUSED(index)
     if (!languageRestartMessageShown) {
         QMessageBox::information(this, tr("Restart Required"),
-                                 tr("You must restart qtEog to change the language."));
+                                 tr("You must restart qtEoG to change the language."));
         languageRestartMessageShown = true;
     }
 }
