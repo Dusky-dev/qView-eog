@@ -52,7 +52,7 @@ Each file passed a smoke test in CI: it starts and prints its version. Earlier l
 - KDE Plasma on Wayland, the 1.3 Arch package: the bar hosts the global theme's decoration (WillowDarkAlt) with rounded window corners and the close button drawn whole when hovered; with Willow Dark Alt (Shaders) the window is square, as the desktop's other windows are with that theme.
 - New in 1.4, in the Arch container: Mac icons (`image/x-icns`) are now among the file types qtEoG declares, and an `.icns` file opens (with `qt6-imageformats` installed).
 - KDE Plasma on Wayland, the 1.4 Arch package: Plasma lists qtEoG for Mac icons without the "does not advertise support" note.
-- New in 1.5, in the build: the new icon at every size the package installs (16 to 256 px); the name qtEoG in the window title, the About window and the menus. The program, package, settings folder and app ID keep the old spelling (`qteog`, `qtEog`), so settings carry over.
+- New in 1.5, in the build: the new icon is installed at every size from 16 to 256 px, and the window title with no image open is qtEoG (in the tests). The program, package, settings folder and app ID keep the old spelling (`qteog`, `qtEog`), so settings carry over and `--version` still prints `qtEog`.
 
 ## Not tested yet
 - New in 1.5, not yet seen on a Plasma desktop: the new icon and the name qtEoG (in the launcher, the title bar and the About window).

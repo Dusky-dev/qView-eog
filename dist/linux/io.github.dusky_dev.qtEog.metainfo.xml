@@ -9,7 +9,7 @@
 		<name>Dusky-dev</name>
 	</developer>
 	<description>
-		<p>qtEog is a Qt image viewer that works like Eye of GNOME: the same zoom steps and limits, fit to window, keys and mouse buttons, drag and drop, and one header bar with the window controls.</p>
+		<p>qtEoG is a Qt image viewer that works like Eye of GNOME: the same zoom steps and limits, fit to window, keys and mouse buttons, drag and drop, and one header bar with the window controls.</p>
 		<p>It is a modified version of qView by jurplel and the qView contributors.</p>
 	</description>
 	<launchable type="desktop-id">io.github.dusky_dev.qtEog.desktop</launchable>
